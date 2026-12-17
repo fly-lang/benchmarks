@@ -63,8 +63,9 @@ to compare compilers across languages, ported to Fly from their Java version wit
 published one. The sizes are those of its configuration ([`awfy/cases.json`](awfy/cases.json)), 10
 iterations; the table gives the median time of one. Sources and licenses: [`awfy/NOTICE.md`](awfy/NOTICE.md).
 
-Ported so far: the nine micro benchmarks (Bounce, List, Mandelbrot, NBody, Permute, Queens, Sieve, Storage,
-Towers) and Richards; DeltaBlue, CD, Havlak and Json follow.
+All fourteen: the micro benchmarks Bounce, List, Mandelbrot, NBody, Permute, Queens, Sieve, Storage and
+Towers, and the macro benchmarks CD, DeltaBlue, Havlak, Json and Richards, with the support library they use
+([`awfy/Vector.fly`](awfy/Vector.fly), [`awfy/RedBlackTree.fly`](awfy/RedBlackTree.fly)).
 
 ## How it is measured
 

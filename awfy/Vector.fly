@@ -1,0 +1,207 @@
+import fly.data.List
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Vector — the growable array of the support library of Are We Fast Yet, which every port uses instead
+// of the collections of its language: append, take from the front, walk with a function. The slots are
+// a List of Fly; an empty slot holds the zero value of E (null for an object).
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class Vector<E> {
+
+    List<E> storage
+    int firstIdx
+    int lastIdx
+
+    public Vector() {
+        this.storage = new List<E>()
+    }
+
+    delete() {
+        delete this.storage
+    }
+
+    // The element at slot idx, the zero value of E past the end.
+    public E at(const int idx) {
+        E none
+        if idx >= (int)this.storage.size() {
+            return none
+        }
+        return this.storage.get(idx)
+    }
+
+    // val put at slot idx, the vector grown to hold it.
+    public void atPut(const int idx, const E val) {
+        E none
+        while (int)this.storage.size() <= idx {
+            this.storage.add(none)
+        }
+        this.storage.set(idx, val)
+        if this.lastIdx < idx + 1 {
+            this.lastIdx = idx + 1
+        }
+    }
+
+    // elem added at the end.
+    public void append(const E elem) {
+        if this.lastIdx < (int)this.storage.size() {
+            this.storage.set(this.lastIdx, elem)
+        } else {
+            this.storage.add(elem)
+        }
+        this.lastIdx++
+    }
+
+    // True when the vector has no element.
+    public bool isEmpty() {
+        return this.lastIdx == this.firstIdx
+    }
+
+    // fn called on every element, in order.
+    public void forEach(const (void)(const E) fn) {
+        for int i = this.firstIdx; i < this.lastIdx; i++ {
+            fn(this.storage.get(i))
+        }
+    }
+
+    // True when fn is true for an element.
+    public bool hasSome(const (bool)(const E) fn) {
+        for int i = this.firstIdx; i < this.lastIdx; i++ {
+            if fn(this.storage.get(i)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    // The first element for which fn is true, else the zero value of E.
+    public E getOne(const (bool)(const E) fn) {
+        E none
+        for int i = this.firstIdx; i < this.lastIdx; i++ {
+            E e = this.storage.get(i)
+            if fn(e) {
+                return e
+            }
+        }
+        return none
+    }
+
+    // The first element, the zero value of E when empty.
+    public E first() {
+        E none
+        if this.isEmpty() {
+            return none
+        }
+        return this.storage.get(this.firstIdx)
+    }
+
+    // The first element, taken out; the zero value of E when empty.
+    public E removeFirst() {
+        E none
+        if this.isEmpty() {
+            return none
+        }
+        this.firstIdx++
+        return this.storage.get(this.firstIdx - 1)
+    }
+
+    // Every element for which isIt is true taken out; true when one was. Java's Vector takes an object
+    // and compares by identity: Fly cannot compare two values of E, so the caller says which.
+    public bool remove(const (bool)(const E) isIt) {
+        List<E> kept = new List<E>()
+        bool found = false
+        for int i = this.firstIdx; i < this.lastIdx; i++ {
+            E e = this.storage.get(i)
+            if isIt(e) {
+                found = true
+            } else {
+                kept.add(e)
+            }
+        }
+        delete this.storage
+        this.storage = kept
+        this.lastIdx = (int)kept.size()
+        this.firstIdx = 0
+        return found
+    }
+
+    // Every element taken out.
+    public void removeAll() {
+        this.firstIdx = 0
+        this.lastIdx = 0
+        this.storage.clear()
+    }
+
+    // The number of elements.
+    public int size() {
+        return this.lastIdx - this.firstIdx
+    }
+
+    // The elements sorted by c, which is below 0 when its first argument goes first.
+    public void sort(const (int)(const E, const E) c) {
+        if this.size() > 0 {
+            this.sortRange(this.firstIdx, this.lastIdx - 1, c)
+        }
+    }
+
+    // sortRange — the quicksort of the slots i to j
+    void sortRange(const int i, const int j, const (int)(const E, const E) c) {
+        int n = j + 1 - i
+        if n <= 1 {
+            return
+        }
+        E di = this.storage.get(i)
+        E dj = this.storage.get(j)
+        if c(di, dj) > 0 {
+            this.swap(i, j)
+            E tt = di
+            di = dj
+            dj = tt
+        }
+        if n > 2 {
+            int ij = (i + j) / 2
+            E dij = this.storage.get(ij)
+            if c(di, dij) <= 0 {
+                if c(dij, dj) > 0 {
+                    this.swap(j, ij)
+                    dij = dj
+                }
+            } else {
+                this.swap(i, ij)
+                dij = di
+            }
+            if n > 3 {
+                int k = i
+                int l = j - 1
+                while true {
+                    while k <= l && c(dij, this.storage.get(l)) <= 0 {
+                        l = l - 1
+                    }
+                    k = k + 1
+                    while k <= l && c(this.storage.get(k), dij) <= 0 {
+                        k = k + 1
+                    }
+                    if k > l {
+                        break
+                    }
+                    this.swap(k, l)
+                }
+                this.sortRange(i, l, c)
+                this.sortRange(k, j, c)
+            }
+        }
+    }
+
+    // swap — exchanges the slots i and j
+    void swap(const int i, const int j) {
+        E t = this.storage.get(i)
+        this.storage.set(i, this.storage.get(j))
+        this.storage.set(j, t)
+    }
+}
+
+// vectorWith — a vector holding elem
+Vector<E> vectorWith<E>(const E elem) {
+    Vector<E> v = new Vector<E>()
+    v.append(elem)
+    return v
+}

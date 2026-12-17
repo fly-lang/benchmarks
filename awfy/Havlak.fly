@@ -1,0 +1,817 @@
+import fly.data.List
+import fly.os.io
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Havlak — Havlak's loop finder on a large control flow graph, from Robert Hundt's "Loop Recognition in
+// C++/Java/Go/Scala", by way of Are We Fast Yet. Differences from Java: Fly cannot compare two values of
+// a type parameter, so the sets and the dictionary of the support library are written for what they hold
+// here (a set of numbers, a dictionary from block to number, a loop's blocks and children kept unique by
+// identity); every object is deleted by what owns it.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class BasicBlock {
+
+    Vector<BasicBlock> inEdges
+    Vector<BasicBlock> outEdges
+    int name
+
+    public BasicBlock(const int name) {
+        this.name = name
+        this.inEdges = new Vector<BasicBlock>()
+        this.outEdges = new Vector<BasicBlock>()
+    }
+
+    delete() {
+        delete this.inEdges
+        delete this.outEdges
+    }
+
+    // The number of predecessors.
+    public int getNumPred() {
+        return this.inEdges.size()
+    }
+}
+
+public class BasicBlockEdge {
+
+    BasicBlock from
+    BasicBlock to
+}
+
+// newEdge — the edge from the block fromName to toName, both made when missing
+void newEdge(const ControlFlowGraph cfg, const int fromName, const int toName) {
+    BasicBlockEdge edge = new BasicBlockEdge()
+    edge.from = cfg.createNode(fromName)
+    edge.to = cfg.createNode(toName)
+    edge.from.outEdges.append(edge.to)
+    edge.to.inEdges.append(edge.from)
+    cfg.edgeList.append(edge)
+}
+
+public class ControlFlowGraph {
+
+    Vector<BasicBlock> basicBlockMap
+    BasicBlock startNode
+    Vector<BasicBlockEdge> edgeList
+
+    public ControlFlowGraph() {
+        this.startNode = null
+        this.basicBlockMap = new Vector<BasicBlock>()
+        this.edgeList = new Vector<BasicBlockEdge>()
+    }
+
+    delete() {
+        this.basicBlockMap.forEach((const BasicBlock bb) {
+            BasicBlock b = bb
+            if b != null {
+                delete b
+            }
+        })
+        this.edgeList.forEach((const BasicBlockEdge e) {
+            BasicBlockEdge x = e
+            delete x
+        })
+        delete this.basicBlockMap
+        delete this.edgeList
+    }
+
+    // The block named name, made when missing.
+    public BasicBlock createNode(const int name) {
+        BasicBlock node = this.basicBlockMap.at(name)
+        if node == null {
+            node = new BasicBlock(name)
+            this.basicBlockMap.atPut(name, node)
+        }
+        if this.getNumNodes() == 1 {
+            this.startNode = node
+        }
+        return node
+    }
+
+    // The number of slots of blocks.
+    public int getNumNodes() {
+        return this.basicBlockMap.size()
+    }
+}
+
+public class SimpleLoop {
+
+    Vector<BasicBlock> basicBlocks
+    Vector<SimpleLoop> children
+    SimpleLoop parent
+    BasicBlock header
+    bool isReducible
+    bool isRoot
+    int nestingLevel
+    int counter
+    int depthLevel
+
+    public SimpleLoop(const BasicBlock bb, const bool isReducible) {
+        this.isReducible = isReducible
+        this.parent = null
+        this.isRoot = false
+        this.nestingLevel = 0
+        this.depthLevel = 0
+        this.basicBlocks = new Vector<BasicBlock>()
+        this.children = new Vector<SimpleLoop>()
+        if bb != null {
+            this.basicBlocks.append(bb)
+        }
+        this.header = bb
+    }
+
+    delete() {
+        delete this.basicBlocks
+        delete this.children
+    }
+
+    // bb added to the blocks of the loop, once.
+    public void addNode(const BasicBlock bb) {
+        if this.basicBlocks.hasSome((const BasicBlock e) {
+            return e == bb
+        }) == false {
+            this.basicBlocks.append(bb)
+        }
+    }
+
+    // The loop that contains this one.
+    public void setParent(const SimpleLoop parent) {
+        this.parent = parent
+        parent.addChildLoop(this)
+    }
+
+    // addChildLoop — loop added to the children, once
+    void addChildLoop(const SimpleLoop loop) {
+        if this.children.hasSome((const SimpleLoop e) {
+            return e == loop
+        }) == false {
+            this.children.append(loop)
+        }
+    }
+
+    // The nesting level; 0 makes the loop the root.
+    public void setNestingLevel(const int level) {
+        this.nestingLevel = level
+        if level == 0 {
+            this.isRoot = true
+        }
+    }
+}
+
+public class LoopStructureGraph {
+
+    SimpleLoop root
+    Vector<SimpleLoop> loops
+    int loopCounter
+
+    public LoopStructureGraph() {
+        this.loopCounter = 0
+        this.loops = new Vector<SimpleLoop>()
+        this.root = new SimpleLoop(null, true)
+        this.root.setNestingLevel(0)
+        this.root.counter = this.loopCounter
+        this.loopCounter++
+        this.loops.append(this.root)
+    }
+
+    delete() {
+        this.loops.forEach((const SimpleLoop l) {
+            SimpleLoop x = l
+            delete x
+        })
+        delete this.loops
+    }
+
+    // A loop headed by bb.
+    public SimpleLoop createNewLoop(const BasicBlock bb, const bool isReducible) {
+        SimpleLoop loop = new SimpleLoop(bb, isReducible)
+        loop.counter = this.loopCounter
+        this.loopCounter++
+        this.loops.append(loop)
+        return loop
+    }
+
+    // The nesting level and depth of every loop.
+    public void calculateNestingLevel() {
+        this.loops.forEach((const SimpleLoop liter) {
+            if liter.isRoot == false && liter.parent == null {
+                liter.setParent(this.root)
+            }
+        })
+        this.calculateNestingLevelRec(this.root, 0)
+    }
+
+    // calculateNestingLevelRec — the levels under loop, at depth
+    void calculateNestingLevelRec(const SimpleLoop loop, const int depth) {
+        loop.depthLevel = depth
+        loop.children.forEach((const SimpleLoop liter) {
+            this.calculateNestingLevelRec(liter, depth + 1)
+            int level = 1 + liter.nestingLevel
+            if loop.nestingLevel > level {
+                level = loop.nestingLevel
+            }
+            loop.setNestingLevel(level)
+        })
+    }
+
+    // The number of loops.
+    public int getNumLoops() {
+        return this.loops.size()
+    }
+}
+
+public class UnionFindNode {
+
+    UnionFindNode parent
+    BasicBlock bb
+    SimpleLoop loop
+    int dfsNumber
+
+    // The node of bb, numbered dfsNumber, alone in its set.
+    public void initNode(const BasicBlock bb, const int dfsNumber) {
+        this.parent = this
+        this.bb = bb
+        this.dfsNumber = dfsNumber
+        this.loop = null
+    }
+
+    // The representative of the set, the path to it shortened.
+    public UnionFindNode findSet() {
+        Vector<UnionFindNode> nodeList = new Vector<UnionFindNode>()
+        UnionFindNode node = this
+        while node != node.parent {
+            if node.parent != node.parent.parent {
+                nodeList.append(node)
+            }
+            node = node.parent
+        }
+        nodeList.forEach((const UnionFindNode iter) {
+            iter.parent = this.parent
+        })
+        delete nodeList
+        return node
+    }
+}
+
+// The set of numbers of the support library (Set<Integer> in Java).
+public class IntSet {
+
+    Vector<int> items
+
+    public IntSet() {
+        this.items = new Vector<int>()
+    }
+
+    delete() {
+        delete this.items
+    }
+
+    // obj added, once.
+    public void add(const int obj) {
+        if this.items.hasSome((const int e) {
+            return e == obj
+        }) == false {
+            this.items.append(obj)
+        }
+    }
+
+    // fn called on every number.
+    public void forEach(const (void)(const int) fn) {
+        this.items.forEach(fn)
+    }
+
+    // The number of numbers.
+    public int size() {
+        return this.items.size()
+    }
+}
+
+// An entry of BlockNumbers.
+public class BlockEntry {
+
+    int hash
+    BasicBlock key
+    int value
+    BlockEntry next
+}
+
+// The identity dictionary of the support library from a block to a number: buckets of chained entries,
+// hashed by the block's name as in Java.
+public class BlockNumbers {
+
+    List<BlockEntry> buckets
+    int size
+
+    public BlockNumbers() {
+        this.buckets = new List<BlockEntry>()
+        for int i = 0; i < 16; i++ {
+            this.buckets.add(null)
+        }
+    }
+
+    delete() {
+        this.release()
+        delete this.buckets
+    }
+
+    // release — deletes every entry
+    void release() {
+        for head in this.buckets {
+            BlockEntry e = head
+            while e != null {
+                BlockEntry next = e.next
+                delete e
+                e = next
+            }
+        }
+    }
+
+    // hashOf — the hash of a block, spread as in Java's HashMap
+    int hashOf(const BasicBlock key) {
+        if key == null {
+            return 0
+        }
+        int h = key.name
+        return h ^ (int)((uint)h >> 16)
+    }
+
+    // The number of key, or 0 when missing (null in Java).
+    public int at(const BasicBlock key) {
+        int hash = this.hashOf(key)
+        BlockEntry e = this.buckets.get(((int)this.buckets.size() - 1) & hash)
+        while e != null {
+            if e.hash == hash && e.key == key {
+                return e.value
+            }
+            e = e.next
+        }
+        return 0
+    }
+
+    // value put for key.
+    public void atPut(const BasicBlock key, const int value) {
+        int hash = this.hashOf(key)
+        int i = ((int)this.buckets.size() - 1) & hash
+        BlockEntry current = this.buckets.get(i)
+        if current == null {
+            this.buckets.set(i, this.newEntry(key, value, hash))
+            this.size++
+        } else {
+            while true {
+                if current.hash == hash && current.key == key {
+                    current.value = value
+                    break
+                }
+                if current.next == null {
+                    this.size++
+                    current.next = this.newEntry(key, value, hash)
+                    break
+                }
+                current = current.next
+            }
+        }
+        if this.size > (int)this.buckets.size() {
+            this.resize()
+        }
+    }
+
+    // newEntry — an entry
+    BlockEntry newEntry(const BasicBlock key, const int value, const int hash) {
+        BlockEntry e = new BlockEntry()
+        e.hash = hash
+        e.key = key
+        e.value = value
+        return e
+    }
+
+    // resize — twice the buckets, each chain split between its old and its new bucket
+    void resize() {
+        List<BlockEntry> old = this.buckets
+        int oldLength = (int)old.size()
+        this.buckets = new List<BlockEntry>()
+        for int i = 0; i < 2 * oldLength; i++ {
+            this.buckets.add(null)
+        }
+        for int i = 0; i < oldLength; i++ {
+            BlockEntry current = old.get(i)
+            if current != null {
+                if current.next == null {
+                    this.buckets.set(current.hash & (2 * oldLength - 1), current)
+                } else {
+                    BlockEntry loHead = null
+                    BlockEntry loTail = null
+                    BlockEntry hiHead = null
+                    BlockEntry hiTail = null
+                    while current != null {
+                        if (current.hash & oldLength) == 0 {
+                            if loTail == null {
+                                loHead = current
+                            } else {
+                                loTail.next = current
+                            }
+                            loTail = current
+                        } else {
+                            if hiTail == null {
+                                hiHead = current
+                            } else {
+                                hiTail.next = current
+                            }
+                            hiTail = current
+                        }
+                        current = current.next
+                    }
+                    if loTail != null {
+                        loTail.next = null
+                        this.buckets.set(i, loHead)
+                    }
+                    if hiTail != null {
+                        hiTail.next = null
+                        this.buckets.set(i + oldLength, hiHead)
+                    }
+                }
+            }
+        }
+        delete old
+    }
+
+    // Every entry taken out.
+    public void removeAll() {
+        this.release()
+        int length = (int)this.buckets.size()
+        for int i = 0; i < length; i++ {
+            this.buckets.set(i, null)
+        }
+        this.size = 0
+    }
+}
+
+public class HavlakLoopFinder {
+
+    static const int UNVISITED = 2147483647
+    static const int MAXNONBACKPREDS = 32768
+    static const int BB_NONHEADER = 1
+    static const int BB_REDUCIBLE = 2
+    static const int BB_SELF = 3
+    static const int BB_IRREDUCIBLE = 4
+    static const int BB_DEAD = 5
+
+    ControlFlowGraph cfg
+    LoopStructureGraph lsg
+    Vector<IntSet> nonBackPreds
+    Vector<Vector<int>> backPreds
+    BlockNumbers number
+    int maxSize
+    int[] header
+    int[] type
+    int[] last
+    List<UnionFindNode> nodes
+
+    public HavlakLoopFinder(const ControlFlowGraph cfg, const LoopStructureGraph lsg) {
+        this.cfg = cfg
+        this.lsg = lsg
+        this.nonBackPreds = new Vector<IntSet>()
+        this.backPreds = new Vector<Vector<int>>()
+        this.number = new BlockNumbers()
+        this.maxSize = 0
+        this.nodes = new List<UnionFindNode>()
+    }
+
+    delete() {
+        this.clearPreds()
+        delete this.nonBackPreds
+        delete this.backPreds
+        delete this.number
+        for n in this.nodes {
+            delete n
+        }
+        delete this.nodes
+    }
+
+    // clearPreds — deletes the sets of predecessors
+    void clearPreds() {
+        this.nonBackPreds.forEach((const IntSet s) {
+            IntSet x = s
+            delete x
+        })
+        this.backPreds.forEach((const Vector<int> v) {
+            Vector<int> x = v
+            delete x
+        })
+        this.nonBackPreds.removeAll()
+        this.backPreds.removeAll()
+    }
+
+    // isAncestor — true when w is an ancestor of v in the depth-first tree
+    bool isAncestor(const int w, const int v) {
+        return w <= v && v <= this.last[w]
+    }
+
+    // doDFS — numbers the blocks depth first from currentNode; the last number given
+    int doDFS(const BasicBlock currentNode, const int current) {
+        this.nodes.get(current).initNode(currentNode, current)
+        this.number.atPut(currentNode, current)
+        int lastId = current
+        Vector<BasicBlock> outerBlocks = currentNode.outEdges
+        for int i = 0; i < outerBlocks.size(); i++ {
+            BasicBlock target = outerBlocks.at(i)
+            if this.number.at(target) == HavlakLoopFinder.UNVISITED {
+                lastId = this.doDFS(target, lastId + 1)
+            }
+        }
+        this.last[current] = lastId
+        return lastId
+    }
+
+    // initAllNodes — every block unvisited, then numbered from the start
+    void initAllNodes() {
+        this.cfg.basicBlockMap.forEach((const BasicBlock bb) {
+            this.number.atPut(bb, HavlakLoopFinder.UNVISITED)
+        })
+        this.doDFS(this.cfg.startNode, 0)
+    }
+
+    // identifyEdges — the back and the other predecessors of each block
+    void identifyEdges(const int size) {
+        for int w = 0; w < size; w++ {
+            this.header[w] = 0
+            this.type[w] = HavlakLoopFinder.BB_NONHEADER
+            BasicBlock nodeW = this.nodes.get(w).bb
+            if nodeW == null {
+                this.type[w] = HavlakLoopFinder.BB_DEAD
+            } else {
+                this.processEdges(nodeW, w)
+            }
+        }
+    }
+
+    // processEdges — the predecessors of nodeW, numbered w, sorted out
+    void processEdges(const BasicBlock nodeW, const int w) {
+        if nodeW.getNumPred() > 0 {
+            nodeW.inEdges.forEach((const BasicBlock nodeV) {
+                int v = this.number.at(nodeV)
+                if v != HavlakLoopFinder.UNVISITED {
+                    if this.isAncestor(w, v) {
+                        this.backPreds.at(w).append(v)
+                    } else {
+                        this.nonBackPreds.at(w).add(v)
+                    }
+                }
+            })
+        }
+    }
+
+    // Finds the loops of the graph and records them in the loop structure.
+    public void findLoops() {
+        if this.cfg.startNode == null {
+            return
+        }
+        int size = this.cfg.getNumNodes()
+        this.clearPreds()
+        this.number.removeAll()
+        if size > this.maxSize {
+            int[size] header
+            int[size] type
+            int[size] last
+            this.header = header
+            this.type = type
+            this.last = last
+            this.maxSize = size
+        }
+        for int i = 0; i < size; i++ {
+            this.nonBackPreds.append(new IntSet())
+            this.backPreds.append(new Vector<int>())
+            if i < (int)this.nodes.size() {
+                UnionFindNode old = this.nodes.get(i)
+                delete old
+                this.nodes.set(i, new UnionFindNode())
+            } else {
+                this.nodes.add(new UnionFindNode())
+            }
+        }
+        this.initAllNodes()
+        this.identifyEdges(size)
+        this.header[0] = 0
+        for int w = size - 1; w >= 0; w-- {
+            Vector<UnionFindNode> nodePool = new Vector<UnionFindNode>()
+            BasicBlock nodeW = this.nodes.get(w).bb
+            if nodeW != null {
+                this.stepD(w, nodePool)
+                Vector<UnionFindNode> workList = new Vector<UnionFindNode>()
+                nodePool.forEach((const UnionFindNode niter) {
+                    workList.append(niter)
+                })
+                if nodePool.size() != 0 {
+                    this.type[w] = HavlakLoopFinder.BB_REDUCIBLE
+                }
+                while workList.isEmpty() == false {
+                    UnionFindNode x = workList.removeFirst()
+                    int nonBackSize = this.nonBackPreds.at(x.dfsNumber).size()
+                    if nonBackSize > HavlakLoopFinder.MAXNONBACKPREDS {
+                        delete workList
+                        delete nodePool
+                        return
+                    }
+                    this.stepEProcessNonBackPreds(w, nodePool, workList, x)
+                }
+                if nodePool.size() > 0 || this.type[w] == HavlakLoopFinder.BB_SELF {
+                    SimpleLoop loop = this.lsg.createNewLoop(nodeW, this.type[w] != HavlakLoopFinder.BB_IRREDUCIBLE)
+                    this.setLoopAttributes(w, nodePool, loop)
+                }
+                delete workList
+            }
+            delete nodePool
+        }
+    }
+
+    // stepEProcessNonBackPreds — the other predecessors of x, for the loop headed by w
+    void stepEProcessNonBackPreds(const int w, const Vector<UnionFindNode> nodePool,
+            const Vector<UnionFindNode> workList, const UnionFindNode x) {
+        this.nonBackPreds.at(x.dfsNumber).forEach((const int iter) {
+            UnionFindNode y = this.nodes.get(iter)
+            UnionFindNode ydash = y.findSet()
+            if this.isAncestor(w, ydash.dfsNumber) == false {
+                this.type[w] = HavlakLoopFinder.BB_IRREDUCIBLE
+                this.nonBackPreds.at(w).add(ydash.dfsNumber)
+            } elsif ydash.dfsNumber != w {
+                if nodePool.hasSome((const UnionFindNode e) {
+                    return e == ydash
+                }) == false {
+                    workList.append(ydash)
+                    nodePool.append(ydash)
+                }
+            }
+        })
+    }
+
+    // setLoopAttributes — the nodes of nodePool put in loop, headed by w
+    void setLoopAttributes(const int w, const Vector<UnionFindNode> nodePool, const SimpleLoop loop) {
+        this.nodes.get(w).loop = loop
+        nodePool.forEach((const UnionFindNode node) {
+            this.header[node.dfsNumber] = w
+            node.parent = this.nodes.get(w)
+            if node.loop != null {
+                node.loop.setParent(loop)
+            } else {
+                loop.addNode(node.bb)
+            }
+        })
+    }
+
+    // stepD — the representatives of the back predecessors of w put in nodePool
+    void stepD(const int w, const Vector<UnionFindNode> nodePool) {
+        this.backPreds.at(w).forEach((const int v) {
+            if v != w {
+                nodePool.append(this.nodes.get(v).findSet())
+            } else {
+                this.type[w] = HavlakLoopFinder.BB_SELF
+            }
+        })
+    }
+}
+
+public class LoopTesterApp {
+
+    ControlFlowGraph cfg
+    LoopStructureGraph lsg
+
+    public LoopTesterApp() {
+        this.cfg = new ControlFlowGraph()
+        this.lsg = new LoopStructureGraph()
+        this.cfg.createNode(0)
+    }
+
+    delete() {
+        delete this.cfg
+        delete this.lsg
+    }
+
+    // buildDiamond — a diamond from start; its last block
+    int buildDiamond(const int start) {
+        int bb0 = start
+        newEdge(this.cfg, bb0, bb0 + 1)
+        newEdge(this.cfg, bb0, bb0 + 2)
+        newEdge(this.cfg, bb0 + 1, bb0 + 3)
+        newEdge(this.cfg, bb0 + 2, bb0 + 3)
+        return bb0 + 3
+    }
+
+    // buildConnect — an edge from start to end
+    void buildConnect(const int start, const int end) {
+        newEdge(this.cfg, start, end)
+    }
+
+    // buildStraight — n blocks in a row from start; the last one
+    int buildStraight(const int start, const int n) {
+        for int i = 0; i < n; i++ {
+            this.buildConnect(start + i, start + i + 1)
+        }
+        return start + n
+    }
+
+    // buildBaseLoop — a loop of two diamonds from from; its last block
+    int buildBaseLoop(const int from) {
+        int header = this.buildStraight(from, 1)
+        int diamond1 = this.buildDiamond(header)
+        int d11 = this.buildStraight(diamond1, 1)
+        int diamond2 = this.buildDiamond(d11)
+        int footer = this.buildStraight(diamond2, 1)
+        this.buildConnect(diamond2, d11)
+        this.buildConnect(diamond1, header)
+        this.buildConnect(footer, from)
+        footer = this.buildStraight(footer, 1)
+        return footer
+    }
+
+    // The graph built and its loops found; the number of loops and the number of blocks.
+    public int, int run(const int numDummyLoops, const int findLoopIterations, const int parLoops,
+            const int pparLoops, const int ppparLoops) {
+        this.constructSimpleCFG()
+        this.addDummyLoops(numDummyLoops)
+        this.constructCFG(parLoops, pparLoops, ppparLoops)
+        this.findLoops(this.lsg)
+        for int i = 0; i < findLoopIterations; i++ {
+            LoopStructureGraph lsg = new LoopStructureGraph()
+            this.findLoops(lsg)
+            delete lsg
+        }
+        this.lsg.calculateNestingLevel()
+        return this.lsg.getNumLoops(), this.cfg.getNumNodes()
+    }
+
+    // constructCFG — the big graph
+    void constructCFG(const int parLoops, const int pparLoops, const int ppparLoops) {
+        int n = 2
+        for int parlooptrees = 0; parlooptrees < parLoops; parlooptrees++ {
+            this.cfg.createNode(n + 1)
+            this.buildConnect(2, n + 1)
+            n = n + 1
+            for int i = 0; i < pparLoops; i++ {
+                int top = n
+                n = this.buildStraight(n, 1)
+                for int j = 0; j < ppparLoops; j++ {
+                    n = this.buildBaseLoop(n)
+                }
+                int bottom = this.buildStraight(n, 1)
+                this.buildConnect(n, top)
+                n = bottom
+            }
+            this.buildConnect(n, 1)
+        }
+    }
+
+    // addDummyLoops — finds the loops of the small graph many times
+    void addDummyLoops(const int numDummyLoops) {
+        for int dummyloop = 0; dummyloop < numDummyLoops; dummyloop++ {
+            this.findLoops(this.lsg)
+        }
+    }
+
+    // findLoops — the loops of the graph into loopStructure
+    void findLoops(const LoopStructureGraph loopStructure) {
+        HavlakLoopFinder finder = new HavlakLoopFinder(this.cfg, loopStructure)
+        finder.findLoops()
+        delete finder
+    }
+
+    // constructSimpleCFG — the small graph
+    void constructSimpleCFG() {
+        this.cfg.createNode(0)
+        this.buildBaseLoop(0)
+        this.cfg.createNode(1)
+        newEdge(this.cfg, 0, 2)
+    }
+}
+
+public class Havlak : Benchmark {
+
+    public bool innerBenchmarkLoop(const int inner) {
+        LoopTesterApp app = new LoopTesterApp()
+        int loops = 0
+        int nodes = 0
+        loops, nodes = app.run(inner, 50, 10, 10, 5)
+        delete app
+        return this.verify(loops, nodes, inner)
+    }
+
+    // verify — true when the counts are the published ones for inner
+    bool verify(const int loops, const int nodes, const int inner) {
+        int[] sizes = {15000, 1500, 150, 15, 1}
+        int[] counts = {46602, 6102, 2052, 1647, 1605}
+        for int i = 0; i < 5; i++ {
+            if sizes[i] == inner {
+                return loops == counts[i] && nodes == 5213
+            }
+        }
+        io.printLn("No verification result for {inner} found")
+        io.printLn("Result is: {loops}, {nodes}")
+        return false
+    }
+
+    public long benchmark() {
+        fail 1, "Should never be reached"
+    }
+
+    public bool verifyResult(const long result) {
+        fail 1, "Should never be reached"
+    }
+}

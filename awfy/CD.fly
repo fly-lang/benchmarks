@@ -1,0 +1,464 @@
+import fly.math
+import fly.os.io
+
+// ─────────────────────────────────────────────────────────────────────────────
+// CD — collision detection between aircraft over 200 frames, from the CDx benchmark (Kalibera and others)
+// by way of Are We Fast Yet: positions hashed into voxels kept in red-black trees, then every pair of
+// motions in a voxel checked. Differences from Java: the vectors of two and three numbers are structs,
+// values as in Fly's own code (a struct holds no method, so their operations are functions); every
+// object is deleted by what made it.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public struct Vector2D {
+    double x
+    double y
+}
+
+public struct Vector3D {
+    double x
+    double y
+    double z
+}
+
+// v2plus — a + b
+Vector2D v2plus(const Vector2D a, const Vector2D b) {
+    Vector2D r = {x = a.x + b.x, y = a.y + b.y}
+    return r
+}
+
+// v2minus — a - b
+Vector2D v2minus(const Vector2D a, const Vector2D b) {
+    Vector2D r = {x = a.x - b.x, y = a.y - b.y}
+    return r
+}
+
+// compareNumbers — the order of two numbers, a NaN after every number
+int compareNumbers(const double a, const double b) {
+    if a == b {
+        return 0
+    }
+    if a < b {
+        return -1
+    }
+    if a > b {
+        return 1
+    }
+    if a == a {
+        return 1
+    }
+    return -1
+}
+
+// compareVector2D — the order of two voxels: by x, then by y
+int compareVector2D(const Vector2D a, const Vector2D b) {
+    int result = compareNumbers(a.x, b.x)
+    if result != 0 {
+        return result
+    }
+    return compareNumbers(a.y, b.y)
+}
+
+// v3plus — a + b
+Vector3D v3plus(const Vector3D a, const Vector3D b) {
+    Vector3D r = {x = a.x + b.x, y = a.y + b.y, z = a.z + b.z}
+    return r
+}
+
+// v3minus — a - b
+Vector3D v3minus(const Vector3D a, const Vector3D b) {
+    Vector3D r = {x = a.x - b.x, y = a.y - b.y, z = a.z - b.z}
+    return r
+}
+
+// v3dot — the dot product of a and b
+double v3dot(const Vector3D a, const Vector3D b) {
+    return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+// v3squaredMagnitude — the squared length of a
+double v3squaredMagnitude(const Vector3D a) {
+    return v3dot(a, a)
+}
+
+// v3magnitude — the length of a
+double v3magnitude(const Vector3D a) {
+    return math.sqrt(v3squaredMagnitude(a))
+}
+
+// v3times — a times amount
+Vector3D v3times(const Vector3D a, const double amount) {
+    Vector3D r = {x = a.x * amount, y = a.y * amount, z = a.z * amount}
+    return r
+}
+
+public class CallSign {
+
+    int value
+
+    public CallSign(const int value) {
+        this.value = value
+    }
+}
+
+// compareCallSign — the order of two call signs
+int compareCallSign(const CallSign a, const CallSign b) {
+    if a.value == b.value {
+        return 0
+    }
+    if a.value < b.value {
+        return -1
+    }
+    return 1
+}
+
+public class Aircraft {
+
+    CallSign callsign
+    Vector3D position
+
+    public Aircraft(const CallSign callsign, const Vector3D position) {
+        this.callsign = callsign
+        this.position = position
+    }
+}
+
+public class Collision {
+
+    CallSign aircraftA
+    CallSign aircraftB
+    Vector3D position
+
+    public Collision(const CallSign aircraftA, const CallSign aircraftB, const Vector3D position) {
+        this.aircraftA = aircraftA
+        this.aircraftB = aircraftB
+        this.position = position
+    }
+}
+
+public class Motion {
+
+    CallSign callsign
+    Vector3D posOne
+    Vector3D posTwo
+
+    public Motion(const CallSign callsign, const Vector3D posOne, const Vector3D posTwo) {
+        this.callsign = callsign
+        this.posOne = posOne
+        this.posTwo = posTwo
+    }
+
+    // delta — the move from the first position to the second
+    Vector3D delta() {
+        return v3minus(this.posTwo, this.posOne)
+    }
+
+    // True and the place where this motion and other come within the proximity radius, inside the area.
+    public bool, Vector3D findIntersection(const Motion other) {
+        Vector3D none
+        Vector3D init1 = this.posOne
+        Vector3D init2 = other.posOne
+        Vector3D vec1 = this.delta()
+        Vector3D vec2 = other.delta()
+        double radius = 1.0
+        double a = v3squaredMagnitude(v3minus(vec2, vec1))
+        if a != 0.0 {
+            double b = 2.0 * v3dot(v3minus(init1, init2), v3minus(vec1, vec2))
+            double c = -radius * radius + v3squaredMagnitude(v3minus(init2, init1))
+            double discr = b * b - 4.0 * a * c
+            if discr < 0.0 {
+                return false, none
+            }
+            double v1 = (-b - math.sqrt(discr)) / (2.0 * a)
+            double v2 = (-b + math.sqrt(discr)) / (2.0 * a)
+            if v1 <= v2 && ((v1 <= 1.0 && 1.0 <= v2) || (v1 <= 0.0 && 0.0 <= v2) || (0.0 <= v1 && v2 <= 1.0)) {
+                double v = v1
+                if v1 <= 0.0 {
+                    v = 0.0
+                }
+                Vector3D result1 = v3plus(init1, v3times(vec1, v))
+                Vector3D result2 = v3plus(init2, v3times(vec2, v))
+                Vector3D result = v3times(v3plus(result1, result2), 0.5)
+                if result.x >= 0.0 && result.x <= 1000.0 && result.y >= 0.0 && result.y <= 1000.0 &&
+                        result.z >= 0.0 && result.z <= 10.0 {
+                    return true, result
+                }
+            }
+            return false, none
+        }
+        double dist = v3magnitude(v3minus(init2, init1))
+        if dist <= radius {
+            return true, v3times(v3plus(init1, init2), 0.5)
+        }
+        return false, none
+    }
+}
+
+public class Simulator {
+
+    Vector<CallSign> aircraft
+
+    public Simulator(const int numAircraft) {
+        this.aircraft = new Vector<CallSign>()
+        for int i = 0; i < numAircraft; i++ {
+            this.aircraft.append(new CallSign(i))
+        }
+    }
+
+    delete() {
+        this.aircraft.forEach((const CallSign c) {
+            CallSign x = c
+            delete x
+        })
+        delete this.aircraft
+    }
+
+    // The aircraft at time: two by two, one on a cosine and one on a sine.
+    public Vector<Aircraft> simulate(const double time) {
+        Vector<Aircraft> frame = new Vector<Aircraft>()
+        for int i = 0; i < this.aircraft.size(); i += 2 {
+            Vector3D one = {x = time, y = math.cos(time) * 2.0 + (double)(i * 3), z = 10.0}
+            frame.append(new Aircraft(this.aircraft.at(i), one))
+            Vector3D two = {x = time, y = math.sin(time) * 2.0 + (double)(i * 3), z = 10.0}
+            frame.append(new Aircraft(this.aircraft.at(i + 1), two))
+        }
+        return frame
+    }
+}
+
+// isInVoxel — true when motion passes through voxel
+bool isInVoxel(const Vector2D voxel, const Motion motion) {
+    if voxel.x > 1000.0 || voxel.x < 0.0 || voxel.y > 1000.0 || voxel.y < 0.0 {
+        return false
+    }
+    Vector3D init = motion.posOne
+    Vector3D fin = motion.posTwo
+    double vS = 2.0
+    double r = 1.0 / 2.0
+    double vX = voxel.x
+    double x0 = init.x
+    double xv = fin.x - init.x
+    double vY = voxel.y
+    double y0 = init.y
+    double yv = fin.y - init.y
+    double lowX = (vX - r - x0) / xv
+    double highX = (vX + vS + r - x0) / xv
+    if xv < 0.0 {
+        double tmp = lowX
+        lowX = highX
+        highX = tmp
+    }
+    double lowY = (vY - r - y0) / yv
+    double highY = (vY + vS + r - y0) / yv
+    if yv < 0.0 {
+        double tmp = lowY
+        lowY = highY
+        highY = tmp
+    }
+    bool inX = (xv == 0.0 && vX <= x0 + r && x0 - r <= vX + vS) || (lowX <= 1.0 && 1.0 <= highX) ||
+            (lowX <= 0.0 && 0.0 <= highX) || (0.0 <= lowX && highX <= 1.0)
+    bool inY = (yv == 0.0 && vY <= y0 + r && y0 - r <= vY + vS) || (lowY <= 1.0 && 1.0 <= highY) ||
+            (lowY <= 0.0 && 0.0 <= highY) || (0.0 <= lowY && highY <= 1.0)
+    bool overlap = xv == 0.0 || yv == 0.0 || (lowY <= highX && highX <= highY) || (lowY <= lowX && lowX <= highY) ||
+            (lowX <= lowY && highY <= highX)
+    return inX && inY && overlap
+}
+
+// putIntoMap — motion added to the motions of voxel
+void putIntoMap(const RedBlackTree<Vector2D, Vector<Motion>> voxelMap, const Vector2D voxel,
+        const Motion motion) {
+    bool found = false
+    Vector<Motion> array = null
+    found, array = voxelMap.get(voxel)
+    if found == false {
+        array = new Vector<Motion>()
+        voxelMap.put(voxel, array)
+    }
+    array.append(motion)
+}
+
+// recurse — motion drawn on nextVoxel and on the voxels around it that it passes through
+void recurse(const RedBlackTree<Vector2D, Vector<Motion>> voxelMap, const RedBlackTree<Vector2D, bool> seen,
+        const Vector2D nextVoxel, const Motion motion) {
+    if isInVoxel(nextVoxel, motion) == false {
+        return
+    }
+    bool had = false
+    bool was = false
+    had, was = seen.put(nextVoxel, true)
+    if was {
+        return
+    }
+    Vector2D horizontal = {x = 2.0, y = 0.0}
+    Vector2D vertical = {x = 0.0, y = 2.0}
+    putIntoMap(voxelMap, nextVoxel, motion)
+    recurse(voxelMap, seen, v2minus(nextVoxel, horizontal), motion)
+    recurse(voxelMap, seen, v2plus(nextVoxel, horizontal), motion)
+    recurse(voxelMap, seen, v2minus(nextVoxel, vertical), motion)
+    recurse(voxelMap, seen, v2plus(nextVoxel, vertical), motion)
+    recurse(voxelMap, seen, v2minus(v2minus(nextVoxel, horizontal), vertical), motion)
+    recurse(voxelMap, seen, v2plus(v2minus(nextVoxel, horizontal), vertical), motion)
+    recurse(voxelMap, seen, v2minus(v2plus(nextVoxel, horizontal), vertical), motion)
+    recurse(voxelMap, seen, v2plus(v2plus(nextVoxel, horizontal), vertical), motion)
+}
+
+// voxelHash — the voxel of a position
+Vector2D voxelHash(const Vector3D position) {
+    int xDiv = (int)(position.x / 2.0)
+    int yDiv = (int)(position.y / 2.0)
+    double x = 2.0 * (double)xDiv
+    double y = 2.0 * (double)yDiv
+    if position.x < 0.0 {
+        x = x - 2.0
+    }
+    if position.y < 0.0 {
+        y = y - 2.0
+    }
+    Vector2D r = {x = x, y = y}
+    return r
+}
+
+// drawMotionOnVoxelMap — motion added to every voxel it passes through
+void drawMotionOnVoxelMap(const RedBlackTree<Vector2D, Vector<Motion>> voxelMap, const Motion motion) {
+    RedBlackTree<Vector2D, bool> seen = new RedBlackTree<Vector2D, bool>(compareVector2D)
+    recurse(voxelMap, seen, voxelHash(motion.posOne), motion)
+    delete seen
+}
+
+public class CollisionDetector {
+
+    RedBlackTree<CallSign, Vector3D> state
+
+    public CollisionDetector() {
+        this.state = new RedBlackTree<CallSign, Vector3D>(compareCallSign)
+    }
+
+    delete() {
+        delete this.state
+    }
+
+    // The collisions of a new frame of aircraft.
+    public Vector<Collision> handleNewFrame(const Vector<Aircraft> frame) {
+        Vector<Motion> motions = new Vector<Motion>()
+        RedBlackTree<CallSign, bool> seen = new RedBlackTree<CallSign, bool>(compareCallSign)
+        frame.forEach((const Aircraft aircraft) {
+            bool had = false
+            Vector3D oldPosition
+            had, oldPosition = this.state.put(aircraft.callsign, aircraft.position)
+            Vector3D newPosition = aircraft.position
+            bool wasSeen = false
+            bool oldSeen = false
+            wasSeen, oldSeen = seen.put(aircraft.callsign, true)
+            if had == false {
+                oldPosition = newPosition
+            }
+            motions.append(new Motion(aircraft.callsign, oldPosition, newPosition))
+        })
+        Vector<CallSign> toRemove = new Vector<CallSign>()
+        this.state.forEach((const CallSign key, const Vector3D value) {
+            bool found = false
+            bool isSeen = false
+            found, isSeen = seen.get(key)
+            if isSeen == false {
+                toRemove.append(key)
+            }
+        })
+        toRemove.forEach((const CallSign e) {
+            this.state.remove(e)
+        })
+        delete toRemove
+        delete seen
+        RedBlackTree<Vector2D, Vector<Motion>> voxelMap = new RedBlackTree<Vector2D, Vector<Motion>>(compareVector2D)
+        motions.forEach((const Motion motion) {
+            drawMotionOnVoxelMap(voxelMap, motion)
+        })
+        Vector<Vector<Motion>> allReduced = new Vector<Vector<Motion>>()
+        voxelMap.forEach((const Vector2D key, const Vector<Motion> value) {
+            if value.size() > 1 {
+                allReduced.append(value)
+            }
+        })
+        Vector<Collision> collisions = new Vector<Collision>()
+        allReduced.forEach((const Vector<Motion> reduced) {
+            for int i = 0; i < reduced.size(); i++ {
+                Motion motion1 = reduced.at(i)
+                for int j = i + 1; j < reduced.size(); j++ {
+                    Motion motion2 = reduced.at(j)
+                    bool found = false
+                    Vector3D collision
+                    found, collision = motion1.findIntersection(motion2)
+                    if found {
+                        collisions.append(new Collision(motion1.callsign, motion2.callsign, collision))
+                    }
+                }
+            }
+        })
+        delete allReduced
+        voxelMap.forEach((const Vector2D key, const Vector<Motion> value) {
+            Vector<Motion> v = value
+            delete v
+        })
+        delete voxelMap
+        motions.forEach((const Motion m) {
+            Motion x = m
+            delete x
+        })
+        delete motions
+        return collisions
+    }
+}
+
+public class CD : Benchmark {
+
+    // run — the number of collisions of numAircrafts aircraft over 200 frames
+    int run(const int numAircrafts) {
+        int numFrames = 200
+        Simulator simulator = new Simulator(numAircrafts)
+        CollisionDetector detector = new CollisionDetector()
+        int actualCollisions = 0
+        for int i = 0; i < numFrames; i++ {
+            double time = (double)i / 10.0
+            Vector<Aircraft> frame = simulator.simulate(time)
+            Vector<Collision> collisions = detector.handleNewFrame(frame)
+            actualCollisions = actualCollisions + collisions.size()
+            collisions.forEach((const Collision c) {
+                Collision x = c
+                delete x
+            })
+            delete collisions
+            frame.forEach((const Aircraft a) {
+                Aircraft x = a
+                delete x
+            })
+            delete frame
+        }
+        delete detector
+        delete simulator
+        return actualCollisions
+    }
+
+    public bool innerBenchmarkLoop(const int inner) {
+        return this.verify(this.run(inner), inner)
+    }
+
+    // verify — true when the count is the published one for numAircrafts
+    bool verify(const int actualCollisions, const int numAircrafts) {
+        int[] sizes = {1000, 500, 250, 200, 100, 10, 2}
+        int[] counts = {14484, 14484, 10830, 8655, 4305, 390, 42}
+        for int i = 0; i < 7; i++ {
+            if sizes[i] == numAircrafts {
+                return actualCollisions == counts[i]
+            }
+        }
+        io.printLn("No verification result for {numAircrafts} found")
+        io.printLn("Result is: {actualCollisions}")
+        return false
+    }
+
+    public long benchmark() {
+        fail 1, "Should never be reached"
+    }
+
+    public bool verifyResult(const long result) {
+        fail 1, "Should never be reached"
+    }
+}

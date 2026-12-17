@@ -2,6 +2,10 @@
   "iterations": 10,
   "benchmarks": {
     "Bounce": 1500,
+    "CD": 250,
+    "DeltaBlue": 12000,
+    "Havlak": 1500,
+    "Json": 100,
     "List": 1500,
     "Mandelbrot": 500,
     "NBody": 250000,

@@ -1,0 +1,718 @@
+import fly.data.List
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DeltaBlue — the incremental constraint solver of Freeman-Benson, Maloney and Borning, by way of
+// Mario Wolczko's version and Are We Fast Yet: a chain of equalities and a projection of scales solved
+// and re-solved as values change. Differences from Java: a constructor of Fly cannot hand `this` to
+// another object, so a constraint joins its planner right after `new` (the `make…` functions); the
+// directions are numbers (0 none, 1 forward, 2 backward); the planner deletes every variable and
+// constraint it made, since Fly has no garbage collector.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class Strength {
+
+    static const int ABSOLUTE_STRONGEST = 0
+    static const int REQUIRED = 1
+    static const int STRONG_PREFERRED = 2
+    static const int PREFERRED = 3
+    static const int STRONG_DEFAULT = 4
+    static const int DEFAULT = 5
+    static const int WEAK_DEFAULT = 6
+    static const int ABSOLUTE_WEAKEST = 7
+
+    static Strength[] constants = {new Strength(-10000), new Strength(-800), new Strength(-600),
+            new Strength(-400), new Strength(-200), new Strength(0), new Strength(500), new Strength(10000)}
+
+    int arithmeticValue
+
+    public Strength(const int value) {
+        this.arithmeticValue = value
+    }
+
+    // The eight strengths deleted, at the end of the program.
+    public static void releaseAll() {
+        for s in Strength.constants {
+            delete s
+        }
+    }
+
+    // The strength of a symbol, one of the constants above.
+    public static Strength of(const int sym) {
+        return Strength.constants[sym]
+    }
+
+    // True when both have the same strength.
+    public bool sameAs(const Strength s) {
+        return this.arithmeticValue == s.arithmeticValue
+    }
+
+    // True when this is stronger than s.
+    public bool stronger(const Strength s) {
+        return this.arithmeticValue < s.arithmeticValue
+    }
+
+    // True when this is weaker than s.
+    public bool weaker(const Strength s) {
+        return this.arithmeticValue > s.arithmeticValue
+    }
+
+    // The stronger of the two.
+    public Strength strongest(const Strength s) {
+        if s.stronger(this) {
+            return s
+        }
+        return this
+    }
+
+    // The weaker of the two.
+    public Strength weakest(const Strength s) {
+        if s.weaker(this) {
+            return s
+        }
+        return this
+    }
+}
+
+public class Variable {
+
+    int value
+    Vector<AbstractConstraint> constraints
+    AbstractConstraint determinedBy
+    int mark
+    Strength walkStrength
+    bool stay
+
+    public Variable() {
+        this.value = 0
+        this.constraints = new Vector<AbstractConstraint>()
+        this.determinedBy = null
+        this.walkStrength = Strength.of(Strength.ABSOLUTE_WEAKEST)
+        this.stay = true
+        this.mark = 0
+    }
+
+    delete() {
+        delete this.constraints
+    }
+
+    // A constraint that references this variable.
+    public void addConstraint(const AbstractConstraint c) {
+        this.constraints.append(c)
+    }
+
+    // c no longer references this variable.
+    public void removeConstraint(const AbstractConstraint c) {
+        this.constraints.remove((const AbstractConstraint x) {
+            return x == c
+        })
+        if this.determinedBy == c {
+            this.determinedBy = null
+        }
+    }
+}
+
+public abstract class AbstractConstraint {
+
+    Strength strength
+
+    // True for an input from outside (an edit).
+    public bool isInput() {
+        return false
+    }
+
+    public abstract bool isSatisfied()
+
+    // Joins the graph and lets the planner satisfy it.
+    public void addConstraint(const Planner planner) {
+        this.addToGraph()
+        planner.incrementalAdd(this)
+    }
+
+    public abstract void addToGraph()
+
+    // Leaves the planner and the graph.
+    public void destroyConstraint(const Planner planner) {
+        if this.isSatisfied() {
+            planner.incrementalRemove(this)
+        }
+        this.removeFromGraph()
+    }
+
+    public abstract void removeFromGraph()
+
+    public abstract void chooseMethod(const int mark)
+
+    public abstract void execute()
+
+    public abstract void inputsDo(const (void)(const Variable) fn)
+
+    public abstract bool inputsHasOne(const (bool)(const Variable) fn)
+
+    // True when every input is known at mark.
+    public bool inputsKnown(const int mark) {
+        return this.inputsHasOne((const Variable v) {
+            return (v.mark == mark || v.stay || v.determinedBy == null) == false
+        }) == false
+    }
+
+    public abstract void markUnsatisfied()
+
+    public abstract Variable getOutput()
+
+    public abstract void recalculate()
+
+    // Tries to satisfy the constraint; the constraint it overrides, or null.
+    public AbstractConstraint satisfy(const int mark, const Planner planner) {
+        AbstractConstraint overridden = null
+        this.chooseMethod(mark)
+        if this.isSatisfied() {
+            this.inputsDo((const Variable input) {
+                input.mark = mark
+            })
+            Variable out = this.getOutput()
+            overridden = out.determinedBy
+            if overridden != null {
+                overridden.markUnsatisfied()
+            }
+            out.determinedBy = this
+            if planner.addPropagate(this, mark) == false {
+                fail 1, "Cycle encountered"
+            }
+            out.mark = mark
+        } elsif this.strength.sameAs(Strength.of(Strength.REQUIRED)) {
+            fail 1, "Could not satisfy a required constraint"
+        }
+        return overridden
+    }
+}
+
+public abstract class UnaryConstraint : AbstractConstraint {
+
+    Variable output
+    bool satisfied
+
+    public bool isSatisfied() {
+        return this.satisfied
+    }
+
+    public void addToGraph() {
+        this.output.addConstraint(this)
+        this.satisfied = false
+    }
+
+    public void removeFromGraph() {
+        if this.output != null {
+            this.output.removeConstraint(this)
+        }
+        this.satisfied = false
+    }
+
+    public void chooseMethod(const int mark) {
+        this.satisfied = this.output.mark != mark && this.strength.stronger(this.output.walkStrength)
+    }
+
+    public void inputsDo(const (void)(const Variable) fn) {
+    }
+
+    public bool inputsHasOne(const (bool)(const Variable) fn) {
+        return false
+    }
+
+    public void markUnsatisfied() {
+        this.satisfied = false
+    }
+
+    public Variable getOutput() {
+        return this.output
+    }
+
+    public void recalculate() {
+        this.output.walkStrength = this.strength
+        this.output.stay = this.isInput() == false
+        if this.output.stay {
+            this.execute()
+        }
+    }
+}
+
+public class StayConstraint : UnaryConstraint {
+
+    public StayConstraint(const Variable v, const int strength) {
+        this.output = v
+        this.strength = Strength.of(strength)
+    }
+
+    // Stay constraints do nothing.
+    public void execute() {
+    }
+}
+
+public class EditConstraint : UnaryConstraint {
+
+    public EditConstraint(const Variable v, const int strength) {
+        this.output = v
+        this.strength = Strength.of(strength)
+    }
+
+    public bool isInput() {
+        return true
+    }
+
+    // Edit constraints do nothing.
+    public void execute() {
+    }
+}
+
+public abstract class BinaryConstraint : AbstractConstraint {
+
+    Variable v1
+    Variable v2
+    int direction
+
+    public bool isSatisfied() {
+        return this.direction != 0
+    }
+
+    public void addToGraph() {
+        this.v1.addConstraint(this)
+        this.v2.addConstraint(this)
+        this.direction = 0
+    }
+
+    public void removeFromGraph() {
+        if this.v1 != null {
+            this.v1.removeConstraint(this)
+        }
+        if this.v2 != null {
+            this.v2.removeConstraint(this)
+        }
+        this.direction = 0
+    }
+
+    public void chooseMethod(const int mark) {
+        if this.v1.mark == mark {
+            if this.v2.mark != mark && this.strength.stronger(this.v2.walkStrength) {
+                this.direction = 1
+            } else {
+                this.direction = 0
+            }
+            return
+        }
+        if this.v2.mark == mark {
+            if this.v1.mark != mark && this.strength.stronger(this.v1.walkStrength) {
+                this.direction = 2
+            } else {
+                this.direction = 0
+            }
+            return
+        }
+        if this.v1.walkStrength.weaker(this.v2.walkStrength) {
+            if this.strength.stronger(this.v1.walkStrength) {
+                this.direction = 2
+            } else {
+                this.direction = 0
+            }
+        } elsif this.strength.stronger(this.v2.walkStrength) {
+            this.direction = 1
+        } else {
+            this.direction = 0
+        }
+    }
+
+    public void inputsDo(const (void)(const Variable) fn) {
+        if this.direction == 1 {
+            fn(this.v1)
+        } else {
+            fn(this.v2)
+        }
+    }
+
+    public bool inputsHasOne(const (bool)(const Variable) fn) {
+        if this.direction == 1 {
+            return fn(this.v1)
+        }
+        return fn(this.v2)
+    }
+
+    public void markUnsatisfied() {
+        this.direction = 0
+    }
+
+    public Variable getOutput() {
+        if this.direction == 1 {
+            return this.v2
+        }
+        return this.v1
+    }
+
+    public void recalculate() {
+        Variable input = this.v2
+        Variable out = this.v1
+        if this.direction == 1 {
+            input = this.v1
+            out = this.v2
+        }
+        out.walkStrength = this.strength.weakest(input.walkStrength)
+        out.stay = input.stay
+        if out.stay {
+            this.execute()
+        }
+    }
+}
+
+public class EqualityConstraint : BinaryConstraint {
+
+    public EqualityConstraint(const Variable var1, const Variable var2, const int strength) {
+        this.strength = Strength.of(strength)
+        this.v1 = var1
+        this.v2 = var2
+        this.direction = 0
+    }
+
+    public void execute() {
+        if this.direction == 1 {
+            this.v2.value = this.v1.value
+        } else {
+            this.v1.value = this.v2.value
+        }
+    }
+}
+
+public class ScaleConstraint : BinaryConstraint {
+
+    Variable scale
+    Variable offset
+
+    public ScaleConstraint(const Variable src, const Variable scale, const Variable offset, const Variable dest,
+            const int strength) {
+        this.strength = Strength.of(strength)
+        this.v1 = src
+        this.v2 = dest
+        this.direction = 0
+        this.scale = scale
+        this.offset = offset
+    }
+
+    public void addToGraph() {
+        this.v1.addConstraint(this)
+        this.v2.addConstraint(this)
+        this.scale.addConstraint(this)
+        this.offset.addConstraint(this)
+        this.direction = 0
+    }
+
+    public void removeFromGraph() {
+        if this.v1 != null {
+            this.v1.removeConstraint(this)
+        }
+        if this.v2 != null {
+            this.v2.removeConstraint(this)
+        }
+        if this.scale != null {
+            this.scale.removeConstraint(this)
+        }
+        if this.offset != null {
+            this.offset.removeConstraint(this)
+        }
+        this.direction = 0
+    }
+
+    public void execute() {
+        if this.direction == 1 {
+            this.v2.value = this.v1.value * this.scale.value + this.offset.value
+        } else {
+            this.v1.value = (this.v2.value - this.offset.value) / this.scale.value
+        }
+    }
+
+    public void inputsDo(const (void)(const Variable) fn) {
+        if this.direction == 1 {
+            fn(this.v1)
+        } else {
+            fn(this.v2)
+        }
+        fn(this.scale)
+        fn(this.offset)
+    }
+
+    public void recalculate() {
+        Variable input = this.v2
+        Variable out = this.v1
+        if this.direction == 1 {
+            input = this.v1
+            out = this.v2
+        }
+        out.walkStrength = this.strength.weakest(input.walkStrength)
+        out.stay = input.stay && this.scale.stay && this.offset.stay
+        if out.stay {
+            this.execute()
+        }
+    }
+}
+
+// executePlan — runs the constraints of a plan in order
+void executePlan(const Vector<AbstractConstraint> plan) {
+    plan.forEach((const AbstractConstraint c) {
+        c.execute()
+    })
+}
+
+public class Planner {
+
+    int currentMark
+    // every variable and constraint made with this planner, deleted with it
+    List<Variable> variables
+    List<AbstractConstraint> made
+
+    public Planner() {
+        this.currentMark = 1
+        this.variables = new List<Variable>()
+        this.made = new List<AbstractConstraint>()
+    }
+
+    delete() {
+        for v in this.variables {
+            delete v
+        }
+        for c in this.made {
+            delete c
+        }
+        delete this.variables
+        delete this.made
+    }
+
+    // A variable of value aValue.
+    public Variable variable(const int aValue) {
+        Variable v = new Variable()
+        v.value = aValue
+        this.variables.add(v)
+        return v
+    }
+
+    // c joins the graph and is satisfied if it can be; c is deleted with the planner.
+    public AbstractConstraint add(const AbstractConstraint c) {
+        this.made.add(c)
+        c.addConstraint(this)
+        return c
+    }
+
+    // Satisfies c, and in turn the constraints it overrides.
+    public void incrementalAdd(const AbstractConstraint c) {
+        int mark = this.newMark()
+        AbstractConstraint overridden = c.satisfy(mark, this)
+        while overridden != null {
+            overridden = overridden.satisfy(mark, this)
+        }
+    }
+
+    // c leaves the graph; what it held is satisfied again where it can be.
+    public void incrementalRemove(const AbstractConstraint c) {
+        Variable out = c.getOutput()
+        c.markUnsatisfied()
+        c.removeFromGraph()
+        Vector<AbstractConstraint> unsatisfied = this.removePropagateFrom(out)
+        unsatisfied.forEach((const AbstractConstraint u) {
+            this.incrementalAdd(u)
+        })
+        delete unsatisfied
+    }
+
+    // extractPlanFromConstraints — the plan of the inputs among constraints
+    Vector<AbstractConstraint> extractPlanFromConstraints(const Vector<AbstractConstraint> constraints) {
+        Vector<AbstractConstraint> sources = new Vector<AbstractConstraint>()
+        constraints.forEach((const AbstractConstraint c) {
+            if c.isInput() && c.isSatisfied() {
+                sources.append(c)
+            }
+        })
+        Vector<AbstractConstraint> plan = this.makePlan(sources)
+        delete sources
+        return plan
+    }
+
+    // makePlan — the constraints to run, in order, from sources
+    Vector<AbstractConstraint> makePlan(const Vector<AbstractConstraint> sources) {
+        int mark = this.newMark()
+        Vector<AbstractConstraint> plan = new Vector<AbstractConstraint>()
+        Vector<AbstractConstraint> todo = sources
+        while todo.isEmpty() == false {
+            AbstractConstraint c = todo.removeFirst()
+            if c.getOutput().mark != mark && c.inputsKnown(mark) {
+                plan.append(c)
+                c.getOutput().mark = mark
+                this.addConstraintsConsumingTo(c.getOutput(), todo)
+            }
+        }
+        return plan
+    }
+
+    // addConstraintsConsumingTo — the satisfied constraints that read v added to coll
+    void addConstraintsConsumingTo(const Variable v, const Vector<AbstractConstraint> coll) {
+        AbstractConstraint determiningC = v.determinedBy
+        v.constraints.forEach((const AbstractConstraint c) {
+            if c != determiningC && c.isSatisfied() {
+                coll.append(c)
+            }
+        })
+    }
+
+    // Propagates from c; false when it meets a cycle.
+    public bool addPropagate(const AbstractConstraint c, const int mark) {
+        Vector<AbstractConstraint> todo = vectorWith(c)
+        while todo.isEmpty() == false {
+            AbstractConstraint d = todo.removeFirst()
+            if d.getOutput().mark == mark {
+                delete todo
+                this.incrementalRemove(c)
+                return false
+            }
+            d.recalculate()
+            this.addConstraintsConsumingTo(d.getOutput(), todo)
+        }
+        delete todo
+        return true
+    }
+
+    // change — sets var to newValue through an edit constraint, ten times
+    void change(const Variable var, const int newValue) {
+        AbstractConstraint editC = this.add(new EditConstraint(var, Strength.PREFERRED))
+        Vector<AbstractConstraint> editV = vectorWith(editC)
+        Vector<AbstractConstraint> plan = this.extractPlanFromConstraints(editV)
+        for int i = 0; i < 10; i++ {
+            var.value = newValue
+            executePlan(plan)
+        }
+        editC.destroyConstraint(this)
+        delete plan
+        delete editV
+    }
+
+    // constraintsConsuming — fn on the satisfied constraints that read v
+    void constraintsConsuming(const Variable v, const (void)(const AbstractConstraint) fn) {
+        AbstractConstraint determiningC = v.determinedBy
+        v.constraints.forEach((const AbstractConstraint c) {
+            if c != determiningC && c.isSatisfied() {
+                fn(c)
+            }
+        })
+    }
+
+    // newMark — a mark not used before
+    int newMark() {
+        this.currentMark++
+        return this.currentMark
+    }
+
+    // removePropagateFrom — the constraints left unsatisfied when out loses its constraint, strongest first
+    Vector<AbstractConstraint> removePropagateFrom(const Variable out) {
+        Vector<AbstractConstraint> unsatisfied = new Vector<AbstractConstraint>()
+        out.determinedBy = null
+        out.walkStrength = Strength.of(Strength.ABSOLUTE_WEAKEST)
+        out.stay = true
+        Vector<Variable> todo = vectorWith(out)
+        while todo.isEmpty() == false {
+            Variable v = todo.removeFirst()
+            v.constraints.forEach((const AbstractConstraint c) {
+                if c.isSatisfied() == false {
+                    unsatisfied.append(c)
+                }
+            })
+            this.constraintsConsuming(v, (const AbstractConstraint c) {
+                c.recalculate()
+                todo.append(c.getOutput())
+            })
+        }
+        delete todo
+        unsatisfied.sort((const AbstractConstraint c1, const AbstractConstraint c2) {
+            if c1.strength.stronger(c2.strength) {
+                return -1
+            }
+            return 1
+        })
+        return unsatisfied
+    }
+}
+
+// chainTest — a chain of n equalities: a value set at one end must come out at the other
+void chainTest(const int n) {
+    Planner planner = new Planner()
+    List<Variable> vars = new List<Variable>()
+    for int i = 0; i <= n; i++ {
+        vars.add(planner.variable(0))
+    }
+    for int i = 0; i < n; i++ {
+        planner.add(new EqualityConstraint(vars.get(i), vars.get(i + 1), Strength.REQUIRED))
+    }
+    planner.add(new StayConstraint(vars.get(n), Strength.STRONG_DEFAULT))
+    AbstractConstraint editC = planner.add(new EditConstraint(vars.get(0), Strength.PREFERRED))
+    Vector<AbstractConstraint> editV = vectorWith(editC)
+    Vector<AbstractConstraint> plan = planner.extractPlanFromConstraints(editV)
+    for int i = 0; i < 100; i++ {
+        vars.get(0).value = i
+        executePlan(plan)
+        if vars.get(n).value != i {
+            fail 1, "Chain test failed!"
+        }
+    }
+    editC.destroyConstraint(planner)
+    delete plan
+    delete editV
+    delete vars
+    delete planner
+}
+
+// projectionTest — n scales from sources to destinations, changed from either side
+void projectionTest(const int n) {
+    Planner planner = new Planner()
+    Vector<Variable> dests = new Vector<Variable>()
+    Variable scale = planner.variable(10)
+    Variable offset = planner.variable(1000)
+    Variable src = null
+    Variable dst = null
+    for int i = 1; i <= n; i++ {
+        src = planner.variable(i)
+        dst = planner.variable(i)
+        dests.append(dst)
+        planner.add(new StayConstraint(src, Strength.DEFAULT))
+        planner.add(new ScaleConstraint(src, scale, offset, dst, Strength.REQUIRED))
+    }
+    planner.change(src, 17)
+    if dst.value != 1170 {
+        fail 1, "Projection test 1 failed!"
+    }
+    planner.change(dst, 1050)
+    if src.value != 5 {
+        fail 1, "Projection test 2 failed!"
+    }
+    planner.change(scale, 5)
+    for int i = 0; i < n - 1; i++ {
+        if dests.at(i).value != (i + 1) * 5 + 1000 {
+            fail 1, "Projection test 3 failed!"
+        }
+    }
+    planner.change(offset, 2000)
+    for int i = 0; i < n - 1; i++ {
+        if dests.at(i).value != (i + 1) * 5 + 2000 {
+            fail 1, "Projection test 4 failed!"
+        }
+    }
+    delete dests
+    delete planner
+}
+
+public class DeltaBlue : Benchmark {
+
+    public bool innerBenchmarkLoop(const int inner) {
+        chainTest(inner)
+        projectionTest(inner)
+        return true
+    }
+
+    public long benchmark() {
+        fail 1, "should never be reached"
+    }
+
+    public bool verifyResult(const long result) {
+        fail 1, "should never be reached"
+    }
+}

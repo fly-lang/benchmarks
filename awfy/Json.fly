@@ -1,0 +1,558 @@
+import fly.math
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Json — a JSON parser that reads its text one character at a time, as a one-character string, from
+// minimal-json by way of Are We Fast Yet; it parses the document of JsonData. Differences from Java: the
+// end of the text is a flag (Java's current is null there), an error is a failure, and the values are
+// deleted after each parse (the three literals are shared, deleted at the end of the program).
+// ─────────────────────────────────────────────────────────────────────────────
+
+public abstract class JsonValue {
+
+    // True for an object.
+    public bool isObject() {
+        return false
+    }
+
+    // True for an array.
+    public bool isArray() {
+        return false
+    }
+
+    // True for a shared literal, which is not deleted with its parent.
+    public bool isLiteral() {
+        return false
+    }
+
+    // This value as an object; fails when it is not one.
+    public JsonObject asObject() {
+        fail 1, "Not an object"
+    }
+
+    // This value as an array; fails when it is not one.
+    public JsonArray asArray() {
+        fail 1, "Not an array"
+    }
+}
+
+// releaseValue — deletes value unless it is a shared literal
+void releaseValue(const JsonValue value) {
+    if value.isLiteral() == false {
+        JsonValue v = value
+        delete v
+    }
+}
+
+public class JsonObject : JsonValue {
+
+    Vector<string> names
+    Vector<JsonValue> values
+    int[] hashTable
+
+    public JsonObject() {
+        int[32] table
+        this.names = new Vector<string>()
+        this.values = new Vector<JsonValue>()
+        this.hashTable = table
+    }
+
+    delete() {
+        this.values.forEach((const JsonValue v) {
+            releaseValue(v)
+        })
+        delete this.names
+        delete this.values
+    }
+
+    // The member name, with value.
+    public void add(const string name, const JsonValue value) {
+        int slot = this.hashSlotFor(name)
+        int index = this.names.size()
+        if index < 255 {
+            this.hashTable[slot] = (index + 1) & 255
+        } else {
+            this.hashTable[slot] = 0
+        }
+        this.names.append(name)
+        this.values.append(value)
+    }
+
+    // The value of the member name; fails when the table does not find it (not needed by the benchmark).
+    public JsonValue get(const string name) {
+        int index = (this.hashTable[this.hashSlotFor(name)] & 255) - 1
+        if index != -1 && name == this.names.at(index) {
+            return this.values.at(index)
+        }
+        fail 1, "Not implemented"
+    }
+
+    // The number of members.
+    public int size() {
+        return this.names.size()
+    }
+
+    public bool isObject() {
+        return true
+    }
+
+    public JsonObject asObject() {
+        return this
+    }
+
+    // hashSlotFor — the slot of a name: its length times a prime
+    int hashSlotFor(const string element) {
+        return math.wrapMul(str.len(element), 1402589) & 31
+    }
+}
+
+public class JsonArray : JsonValue {
+
+    Vector<JsonValue> values
+
+    public JsonArray() {
+        this.values = new Vector<JsonValue>()
+    }
+
+    delete() {
+        this.values.forEach((const JsonValue v) {
+            releaseValue(v)
+        })
+        delete this.values
+    }
+
+    // value added at the end.
+    public void add(const JsonValue value) {
+        this.values.append(value)
+    }
+
+    // The number of values.
+    public int size() {
+        return this.values.size()
+    }
+
+    public bool isArray() {
+        return true
+    }
+
+    public JsonArray asArray() {
+        return this
+    }
+}
+
+public class JsonLiteral : JsonValue {
+
+    static JsonLiteral nullValue = new JsonLiteral("null")
+    static JsonLiteral trueValue = new JsonLiteral("true")
+    static JsonLiteral falseValue = new JsonLiteral("false")
+
+    string value
+
+    public JsonLiteral(const string value) {
+        this.value = value
+    }
+
+    // The three literals deleted, at the end of the program.
+    public static void releaseAll() {
+        delete JsonLiteral.nullValue
+        delete JsonLiteral.trueValue
+        delete JsonLiteral.falseValue
+    }
+
+    public bool isLiteral() {
+        return true
+    }
+}
+
+public class JsonNumber : JsonValue {
+
+    string text
+
+    public JsonNumber(const string text) {
+        this.text = text
+    }
+}
+
+public class JsonString : JsonValue {
+
+    string text
+
+    public JsonString(const string text) {
+        this.text = text
+    }
+}
+
+public class JsonPureStringParser {
+
+    string input
+    int index
+    int line
+    int column
+    string current
+    bool atEnd
+    string captureBuffer
+    int captureStart
+
+    public JsonPureStringParser(const string text) {
+        this.input = text
+        this.index = -1
+        this.line = 1
+        this.captureStart = -1
+        this.column = 0
+        this.current = ""
+        this.atEnd = false
+        this.captureBuffer = ""
+    }
+
+    // The value of the whole text.
+    public JsonValue parse() {
+        this.read()
+        this.skipWhiteSpace()
+        JsonValue result = this.readValue()
+        this.skipWhiteSpace()
+        if this.atEnd == false {
+            fail 1, "Unexpected character"
+        }
+        return result
+    }
+
+    // readValue — the value at the current character
+    JsonValue readValue() {
+        string c = this.current
+        if c == "n" {
+            return this.readNull()
+        } elsif c == "t" {
+            return this.readTrue()
+        } elsif c == "f" {
+            return this.readFalse()
+        } elsif c == "\"" {
+            return new JsonString(this.readStringInternal())
+        } elsif c == "[" {
+            return this.readArray()
+        } elsif c == "\{" {
+            return this.readObject()
+        } elsif c == "-" || this.isDigit() {
+            return this.readNumber()
+        }
+        fail 1, this.expected("value")
+    }
+
+    // readArray — an array
+    JsonArray readArray() {
+        this.read()
+        JsonArray array = new JsonArray()
+        this.skipWhiteSpace()
+        if this.readChar("]") {
+            return array
+        }
+        while true {
+            this.skipWhiteSpace()
+            array.add(this.readValue())
+            this.skipWhiteSpace()
+            if this.readChar(",") == false {
+                break
+            }
+        }
+        if this.readChar("]") == false {
+            fail 1, this.expected("',' or ']'")
+        }
+        return array
+    }
+
+    // readObject — an object
+    JsonObject readObject() {
+        this.read()
+        JsonObject object = new JsonObject()
+        this.skipWhiteSpace()
+        if this.readChar("\}") {
+            return object
+        }
+        while true {
+            this.skipWhiteSpace()
+            string name = this.readName()
+            this.skipWhiteSpace()
+            if this.readChar(":") == false {
+                fail 1, this.expected("':'")
+            }
+            this.skipWhiteSpace()
+            object.add(name, this.readValue())
+            this.skipWhiteSpace()
+            if this.readChar(",") == false {
+                break
+            }
+        }
+        if this.readChar("\}") == false {
+            fail 1, this.expected("',' or '\}'")
+        }
+        return object
+    }
+
+    // readName — the name of a member
+    string readName() {
+        if this.current != "\"" {
+            fail 1, this.expected("name")
+        }
+        return this.readStringInternal()
+    }
+
+    // readNull — null
+    JsonValue readNull() {
+        this.read()
+        this.readRequiredChar("u")
+        this.readRequiredChar("l")
+        this.readRequiredChar("l")
+        return JsonLiteral.nullValue
+    }
+
+    // readTrue — true
+    JsonValue readTrue() {
+        this.read()
+        this.readRequiredChar("r")
+        this.readRequiredChar("u")
+        this.readRequiredChar("e")
+        return JsonLiteral.trueValue
+    }
+
+    // readFalse — false
+    JsonValue readFalse() {
+        this.read()
+        this.readRequiredChar("a")
+        this.readRequiredChar("l")
+        this.readRequiredChar("s")
+        this.readRequiredChar("e")
+        return JsonLiteral.falseValue
+    }
+
+    // readRequiredChar — ch must come next
+    void readRequiredChar(const string ch) {
+        if this.readChar(ch) == false {
+            fail 1, this.expected("'{ch}'")
+        }
+    }
+
+    // readStringInternal — the text of a string, its escapes decoded
+    string readStringInternal() {
+        this.read()
+        this.startCapture()
+        while this.current != "\"" {
+            if this.current == "\\" {
+                this.pauseCapture()
+                this.readEscape()
+                this.startCapture()
+            } else {
+                this.read()
+            }
+        }
+        string text = this.endCapture()
+        this.read()
+        return text
+    }
+
+    // readEscape — an escape added to the capture
+    void readEscape() {
+        this.read()
+        string c = this.current
+        if c == "\"" || c == "/" || c == "\\" {
+            this.captureBuffer += c
+        } elsif c == "b" {
+            this.captureBuffer += "\x08"
+        } elsif c == "f" {
+            this.captureBuffer += "\x0C"
+        } elsif c == "n" {
+            this.captureBuffer += "\n"
+        } elsif c == "r" {
+            this.captureBuffer += "\r"
+        } elsif c == "t" {
+            this.captureBuffer += "\t"
+        } else {
+            fail 1, this.expected("valid escape sequence")
+        }
+        this.read()
+    }
+
+    // readNumber — a number, kept as its text
+    JsonValue readNumber() {
+        this.startCapture()
+        this.readChar("-")
+        string firstDigit = this.current
+        if this.readDigit() == false {
+            fail 1, this.expected("digit")
+        }
+        if firstDigit != "0" {
+            while this.readDigit() {
+            }
+        }
+        this.readFraction()
+        this.readExponent()
+        return new JsonNumber(this.endCapture())
+    }
+
+    // readFraction — the fraction of a number, if any
+    bool readFraction() {
+        if this.readChar(".") == false {
+            return false
+        }
+        if this.readDigit() == false {
+            fail 1, this.expected("digit")
+        }
+        while this.readDigit() {
+        }
+        return true
+    }
+
+    // readExponent — the exponent of a number, if any
+    bool readExponent() {
+        if this.readChar("e") == false && this.readChar("E") == false {
+            return false
+        }
+        if this.readChar("+") == false {
+            this.readChar("-")
+        }
+        if this.readDigit() == false {
+            fail 1, this.expected("digit")
+        }
+        while this.readDigit() {
+        }
+        return true
+    }
+
+    // readChar — true and one character further when the current one is ch
+    bool readChar(const string ch) {
+        if this.atEnd || this.current != ch {
+            return false
+        }
+        this.read()
+        return true
+    }
+
+    // readDigit — true and one character further when the current one is a digit
+    bool readDigit() {
+        if this.isDigit() == false {
+            return false
+        }
+        this.read()
+        return true
+    }
+
+    // skipWhiteSpace — past spaces, tabs and line ends
+    void skipWhiteSpace() {
+        while this.isWhiteSpace() {
+            this.read()
+        }
+    }
+
+    // read — the next character, as a string of one character
+    void read() {
+        if this.current == "\n" {
+            this.line++
+            this.column = 0
+        }
+        this.index++
+        if this.index < str.len(this.input) {
+            this.current = str.substring(this.input, this.index, this.index + 1)
+        } else {
+            this.current = ""
+            this.atEnd = true
+        }
+    }
+
+    // startCapture — the capture starts at the current character
+    void startCapture() {
+        this.captureStart = this.index
+    }
+
+    // pauseCapture — what was captured moved to the buffer
+    void pauseCapture() {
+        int end = this.index - 1
+        if this.atEnd {
+            end = this.index
+        }
+        this.captureBuffer += str.substring(this.input, this.captureStart, end + 1)
+        this.captureStart = -1
+    }
+
+    // endCapture — the captured text
+    string endCapture() {
+        int end = this.index - 1
+        if this.atEnd {
+            end = this.index
+        }
+        string captured = ""
+        if this.captureBuffer == "" {
+            captured = str.substring(this.input, this.captureStart, end + 1)
+        } else {
+            this.captureBuffer += str.substring(this.input, this.captureStart, end + 1)
+            captured = this.captureBuffer
+            this.captureBuffer = ""
+        }
+        this.captureStart = -1
+        return captured
+    }
+
+    // expected — the message of a missing thing
+    string expected(const string what) {
+        if this.atEnd {
+            return "Unexpected end of input at {this.line}:{this.column - 1}"
+        }
+        return "Expected {what} at {this.line}:{this.column - 1}"
+    }
+
+    // isWhiteSpace — true for a space, a tab or a line end
+    bool isWhiteSpace() {
+        string c = this.current
+        return c == " " || c == "\t" || c == "\n" || c == "\r"
+    }
+
+    // isDigit — true for a digit
+    bool isDigit() {
+        string c = this.current
+        return c == "0" || c == "1" || c == "2" || c == "3" || c == "4" || c == "5" || c == "6" || c == "7" ||
+                c == "8" || c == "9"
+    }
+}
+
+public class Json : Benchmark {
+
+    string text
+
+    public Json() {
+        this.text = jsonData()
+    }
+
+    public bool innerBenchmarkLoop(const int inner) {
+        for int i = 0; i < inner; i++ {
+            JsonPureStringParser parser = new JsonPureStringParser(this.text)
+            JsonValue result = parser.parse()
+            delete parser
+            bool ok = this.verify(result)
+            releaseValue(result)
+            if ok == false {
+                return false
+            }
+        }
+        return true
+    }
+
+    // verify — true when the document is an object with a head and 156 operations
+    bool verify(const JsonValue result) {
+        if result.isObject() == false {
+            return false
+        }
+        JsonObject object = result.asObject()
+        if object.get("head").isObject() == false {
+            return false
+        }
+        if object.get("operations").isArray() == false {
+            return false
+        }
+        return object.get("operations").asArray().size() == 156
+    }
+
+    public long benchmark() {
+        fail 1, "Should never be reached"
+    }
+
+    public bool verifyResult(const long result) {
+        fail 1, "Should never be reached"
+    }
+}

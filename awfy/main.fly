@@ -16,6 +16,14 @@ import fly.str
 Benchmark make(const string name) {
     if name == "Bounce" {
         return new Bounce()
+    } elsif name == "CD" {
+        return new CD()
+    } elsif name == "DeltaBlue" {
+        return new DeltaBlue()
+    } elsif name == "Havlak" {
+        return new Havlak()
+    } elsif name == "Json" {
+        return new Json()
     } elsif name == "List" {
         return new ListBenchmark()
     } elsif name == "Mandelbrot" {
@@ -72,4 +80,6 @@ void main() {
     io.printLn("")
     io.printLn("Total Runtime: {total}us")
     delete bench
+    Strength.releaseAll()
+    JsonLiteral.releaseAll()
 }

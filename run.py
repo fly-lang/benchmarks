@@ -4,8 +4,8 @@
 Every program is built once per language, then run ROUNDS x RUNS times, the languages in
 turn so that a slow moment of the machine falls on all of them. A run counts only when it
 prints the same line as every other language: a program that skips work is refused. The
-table gives the median time, the median peak memory and, for the native programs, the size
-of the executable; it also says how far apart the medians of the rounds are, which is how
+table gives the shortest time (a shared machine only adds time), the median peak memory and, for the native programs, the size
+of the executable; it also says how far apart the shortest runs of the rounds are, which is how
 much two measures on this machine can be trusted to agree.
 
     python3 run.py --fly ~/.flylang/versions/0.24.0/bin/fly \
@@ -236,16 +236,18 @@ def measure(args):
                     print(f"round {rnd + 1} run {run + 1} {case} {lang}: {seconds:.3f} s  {line}", flush=True)
                     if code != 0:
                         sys.exit(f"error: {case} in {lang} exited with {code}")
-                    outputs.setdefault(case, {})[lang] = line
+                    outputs.setdefault(case, {}).setdefault(lang, set()).add(line)
                     samples[(case, lang)].append((rnd, seconds, peak))
 
     mismatches = []
     for case in cases:
-        lines = set(outputs[case].values())
+        lines = set().union(*outputs[case].values())
         if len(lines) != 1:
             mismatches.append(case)
             print(f"error: {case} prints different lines: {outputs[case]}", file=sys.stderr)
 
+    # A shared machine can only add time to a run, never take it away: the shortest run of a
+    # round is the measure, and the shortest runs of two rounds are compared.
     results = {}
     worst = 0.0
     for case in cases:
@@ -254,19 +256,20 @@ def measure(args):
             got = samples[(case, lang)]
             times = [s for _, s, _ in got]
             peaks = [p for _, _, p in got if p is not None]
-            rounds = [statistics.median([s for r, s, _ in got if r == rnd]) for rnd in range(args.rounds)]
+            rounds = [min(s for r, s, _ in got if r == rnd) for rnd in range(args.rounds)]
             spread = (max(rounds) - min(rounds)) / min(rounds) * 100 if len(rounds) > 1 else 0.0
             worst = max(worst, spread)
             results[case][lang] = {
-                "seconds": statistics.median(times),
-                "min": min(times),
+                "seconds": min(times),
+                "median": statistics.median(times),
                 "max": max(times),
                 "rounds": rounds,
                 "spread_percent": spread,
                 "peak_bytes": int(statistics.median(peaks)) if peaks else None,
                 "size_bytes": sizes[(case, lang)],
+                "samples": [round(s, 4) for s in times],
             }
-        results[case]["line"] = outputs[case].get(langs[0])
+        results[case]["line"] = sorted(set().union(*outputs[case].values()))[0]
 
     data = {
         "machine": system_info(),
@@ -312,8 +315,8 @@ def table(data):
     machine = data["machine"]
     lines = [f"## {SYSTEM_TITLES.get(machine['system'], machine['system'])}", ""]
     lines.append(f"{machine['cpu']}, {machine['cores']} cores, {machine['platform']}; {machine['date']}.")
-    lines.append(f"Median of {data['rounds']} rounds of {data['runs']} runs; the medians of two rounds differ by "
-                 f"{data['worst_spread_percent']:.1f}% at most (margin {data['margin_percent']}%).")
+    lines.append(f"Shortest of {data['rounds']} rounds of {data['runs']} runs; the shortest runs of two rounds differ "
+                 f"by {data['worst_spread_percent']:.1f}% at most (margin {data['margin_percent']}%). Memory: median.")
     lines.append("")
 
     def grid(title, cell):
@@ -386,7 +389,7 @@ def main():
     parser.add_argument("--runs", type=int, default=5, help="runs per round (default 5)")
     parser.add_argument("--rounds", type=int, default=2, help="rounds (default 2)")
     parser.add_argument("--margin", type=float, default=10.0,
-                        help="how far apart, in percent, the medians of two rounds may be (default 10)")
+                        help="how far apart, in percent, the shortest runs of two rounds may be (default 10)")
     parser.add_argument("--check", action="store_true", help="exit with 3 when the rounds differ more than the margin")
     parser.add_argument("--build", default=str(ROOT / "build"), help="where the programs are built")
     parser.add_argument("--out", default=str(ROOT / "results" / "local"), help="where the table is written")

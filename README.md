@@ -38,11 +38,12 @@ Each folder holds the same program in the five languages: `main.fly`, `main.cpp`
 [`run.py`](run.py) builds every program once, then runs them 2 rounds of 5 times, the languages in turn so
 that a slow moment of the machine falls on all of them. A table gives:
 
-- the **median time** of the whole process, start of the JVM or of the interpreter included, and how many
-  times the C++ time it is;
+- the **shortest time** of the whole process, start of the JVM or of the interpreter included, and how many
+  times the C++ time it is: a shared machine can only add time to a run, so the shortest run is the one the
+  machine disturbed least (every run is kept in the `.json`, with the median);
 - the **median peak memory** of the process (resident set on Linux and macOS, working set on Windows);
 - the **size of the executable** for Fly and C++;
-- how far apart the medians of the two rounds are: that is how much two measures on the same machine
+- how far apart the shortest runs of the two rounds are: that is how much two measures on the same machine
   agree. The margin stated with it is 10%.
 
 The machines are the GitHub runners (`ubuntu-latest`, `macos-latest`, `windows-latest`). They are shared,

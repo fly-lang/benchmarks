@@ -1,24 +1,24 @@
 ## Linux
 
-AMD EPYC 9V45 96-Core Processor, 4 cores, Linux-7.0.0-1020-azure-x86_64-with-glibc2.43; 2026-12-17 16:11 UTC.
-Median of 2 rounds of 5 runs; the medians of two rounds differ by 5.3% at most (margin 10.0%).
+INTEL(R) XEON(R) PLATINUM 8573C, 4 cores, Linux-7.0.0-1020-azure-x86_64-with-glibc2.43; 2026-12-17 16:34 UTC.
+Shortest of 2 rounds of 5 runs; the shortest runs of two rounds differ by 5.2% at most (margin 10.0%). Memory: median.
 
 **Time (× C++)**
 
 | Program | Fly 0.23.0 | Fly 0.22.0 | C++ | Java | Python |
 |---|---:|---:|---:|---:|---:|
-| list | 0.52 s (1.6×) | 0.52 s (1.5×) | 0.33 s | 1.39 s (4.2×) | 2.73 s (8.2×) |
-| map | 0.16 s (1.2×) | 0.16 s (1.2×) | 0.14 s | 0.18 s (1.3×) | 0.48 s (3.5×) |
-| strings | 0.12 s (1.2×) | 0.12 s (1.2×) | 0.10 s | 0.22 s (2.3×) | 0.46 s (4.8×) |
-| objects | 0.52 s (2.4×) | 0.52 s (2.4×) | 0.21 s | 0.14 s (0.6×) | 2.18 s (10.2×) |
+| list | 0.84 s (1.8×) | 0.85 s (1.8×) | 0.47 s | 2.23 s (4.8×) | 3.07 s (6.6×) |
+| map | 0.30 s (1.0×) | 0.30 s (1.0×) | 0.29 s | 0.31 s (1.1×) | 0.90 s (3.1×) |
+| strings | 0.17 s (1.2×) | 0.17 s (1.1×) | 0.15 s | 0.32 s (2.2×) | 0.76 s (5.2×) |
+| objects | 0.78 s (2.0×) | 0.77 s (2.0×) | 0.39 s | 0.21 s (0.5×) | 3.26 s (8.3×) |
 
 **Peak memory**
 
 | Program | Fly 0.23.0 | Fly 0.22.0 | C++ | Java | Python |
 |---|---:|---:|---:|---:|---:|
-| list | 22 MB | 22 MB | 35 MB | 243 MB | 229 MB |
+| list | 22 MB | 22 MB | 35 MB | 241 MB | 229 MB |
 | map | 17 MB | 17 MB | 17 MB | 114 MB | 19 MB |
-| strings | 62 MB | 62 MB | 56 MB | 215 MB | 160 MB |
+| strings | 62 MB | 62 MB | 56 MB | 219 MB | 160 MB |
 | objects | 17 MB | 17 MB | 17 MB | 194 MB | 21 MB |
 
 **Executable size**

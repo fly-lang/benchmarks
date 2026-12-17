@@ -42,19 +42,31 @@ EXE = ".exe" if os.name == "nt" else ""
 class Output:
     """What a process prints: kept as text, or only its SHA-256 when it is large."""
 
-    def __init__(self, digest):
+    def __init__(self, digest, text=False):
         self.hash = hashlib.sha256() if digest else None
+        self.text = text
         self.parts = []
 
     def read(self, stream):
+        held = b""
         while True:
             chunk = stream.read(1 << 20)
             if not chunk:
                 break
+            if self.text:
+                # A line ends with CR LF on Windows: the digest is the one of LF.
+                chunk = held + chunk
+                held = b"\r" if chunk.endswith(b"\r") else b""
+                chunk = chunk[:len(chunk) - len(held)].replace(b"\r\n", b"\n")
             if self.hash:
                 self.hash.update(chunk)
             else:
                 self.parts.append(chunk)
+        if held:
+            if self.hash:
+                self.hash.update(held)
+            else:
+                self.parts.append(held)
 
     def value(self):
         if self.hash:
@@ -62,13 +74,13 @@ class Output:
         return b"".join(self.parts).decode("utf-8", "replace")
 
 
-def run_once(cmd, cwd, stdin=None, digest=False):
+def run_once(cmd, cwd, stdin=None, digest=False, text=False):
     """Runs cmd, its standard input from the file stdin; returns (seconds, peak memory in bytes
     or None, stdout or its SHA-256 when digest, exit code)."""
     with open(stdin, "rb") if stdin else open(os.devnull, "rb") as source:
         if os.name == "nt":
-            return run_once_windows(cmd, cwd, source, digest)
-        out = Output(digest)
+            return run_once_windows(cmd, cwd, source, digest, text)
+        out = Output(digest, text)
         start = time.perf_counter()
         proc = subprocess.Popen(cmd, cwd=cwd, stdin=source, stdout=subprocess.PIPE)
         out.read(proc.stdout)
@@ -80,7 +92,7 @@ def run_once(cmd, cwd, stdin=None, digest=False):
     return seconds, peak, out.value(), proc.returncode
 
 
-def run_once_windows(cmd, cwd, source, digest):
+def run_once_windows(cmd, cwd, source, digest, text):
     import ctypes
     from ctypes import wintypes
 
@@ -92,7 +104,7 @@ def run_once_windows(cmd, cwd, source, digest):
                     ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
                     ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
 
-    out = Output(digest)
+    out = Output(digest, text)
     start = time.perf_counter()
     proc = subprocess.Popen(cmd, cwd=cwd, stdin=source, stdout=subprocess.PIPE)
     out.read(proc.stdout)
@@ -279,6 +291,9 @@ def measure(args):
     if "game" in args.suites:
         data["game"] = measure_game(args, tools, build / "game")
         worst = max(worst, data["game"]["worst_spread_percent"])
+    if "awfy" in args.suites:
+        data["awfy"] = measure_awfy(args, tools, build / "awfy")
+        worst = max(worst, data["awfy"]["worst_spread_percent"])
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     name = data["machine"]["system"]
@@ -397,7 +412,8 @@ def measure_game(args, tools, build):
         for run in range(args.game_runs):
             for case, spec in cases.items():
                 for lang in langs:
-                    seconds, peak, digest, code = run_once(commands[(case, lang)], build, inputs.get(case), True)
+                    seconds, peak, digest, code = run_once(commands[(case, lang)], build, inputs.get(case), True,
+                                                             spec.get("text", False))
                     print(f"round {rnd + 1} run {run + 1} {case} {lang}: {seconds:.3f} s", flush=True)
                     if code != 0:
                         sys.exit(f"error: {case} in {lang} exited with {code}")
@@ -413,6 +429,51 @@ def measure_game(args, tools, build):
             results[case][lang] = summary(samples[(case, lang)], args.game_rounds)
             worst = max(worst, results[case][lang]["spread_percent"])
     return {"runs": args.game_runs, "rounds": args.game_rounds, "worst_spread_percent": worst,
+            "languages": describe_all(tools, langs), "results": results}
+
+
+def measure_awfy(args, tools, build):
+    """The benchmarks of Are We Fast Yet in Fly, run by their harness: each prints the time of each
+    iteration, and fails when its result is not the published one."""
+    config = json.loads((ROOT / "awfy" / "cases.json").read_text(encoding="utf-8"))
+    iterations = str(config["iterations"])
+    langs = ["fly"] + (["previous"] if args.previous else [])
+    exes = {}
+    for lang in langs:
+        print(f"build awfy {lang}", flush=True)
+        cmd, _ = tools.build(lang, "awfy", build / lang, ROOT / "awfy")
+        exes[lang] = cmd
+    samples = {(name, lang): [] for name in config["benchmarks"] for lang in langs}
+    for rnd in range(args.awfy_rounds):
+        for name, inner in config["benchmarks"].items():
+            for lang in langs:
+                seconds, peak, out, code = run_once(exes[lang] + [name, iterations, str(inner)], build)
+                times = [int(t) / 1e6 for t in re.findall(r"runtime: (\d+)us", out)]
+                if code != 0 or len(times) != config["iterations"]:
+                    sys.exit(f"error: {name} in {lang} failed (exit {code}):\n{out}")
+                print(f"round {rnd + 1} {name} {lang}: median {statistics.median(times) * 1000:.1f} ms", flush=True)
+                samples[(name, lang)].append((rnd, times, peak))
+
+    results = {}
+    worst = 0.0
+    for name, inner in config["benchmarks"].items():
+        results[name] = {"inner": inner}
+        for lang in langs:
+            got = samples[(name, lang)]
+            rounds = [statistics.median(t) for _, t, _ in got]
+            spread = (max(rounds) - min(rounds)) / min(rounds) * 100 if len(rounds) > 1 else 0.0
+            worst = max(worst, spread)
+            every = [x for _, t, _ in got for x in t]
+            peaks = [p for _, _, p in got if p is not None]
+            results[name][lang] = {
+                "seconds": statistics.median(every),
+                "min": min(every),
+                "rounds": rounds,
+                "spread_percent": spread,
+                "peak_bytes": int(statistics.median(peaks)) if peaks else None,
+                "samples": [round(x, 6) for x in every],
+            }
+    return {"iterations": config["iterations"], "rounds": args.awfy_rounds, "worst_spread_percent": worst,
             "languages": describe_all(tools, langs), "results": results}
 
 
@@ -438,6 +499,8 @@ def table(data):
         lines += core_table(data["core"], data["margin_percent"])
     if "game" in data:
         lines += game_table(data["game"], data["margin_percent"])
+    if "awfy" in data:
+        lines += awfy_table(data["awfy"], data["margin_percent"])
     return "\n".join(lines)
 
 
@@ -516,6 +579,33 @@ def game_table(data, margin):
     return lines
 
 
+def awfy_table(data, margin):
+    langs = list(data["languages"])
+    titles = [data["languages"][lang]["title"] for lang in langs]
+    lines = ["### Are We Fast Yet, Fly only", "",
+             "The benchmarks of [Are We Fast Yet](https://github.com/smarr/are-we-fast-yet) run by their "
+             "harness, at the sizes of its configuration: the median time of one iteration (the harness times "
+             "each, and checks its result). The published results come from other machines.",
+             f"Median of {data['rounds']} runs of {data['iterations']} iterations; the medians of two runs differ "
+             f"by {data['worst_spread_percent']:.1f}% at most (margin {margin}%). Memory: median.", "",
+             "| Benchmark | Inner iterations | " + " | ".join(f"{t} per iteration" for t in titles) + " | " +
+             " | ".join(f"{t} memory" for t in titles) + " |",
+             "|---|---:|" + "---:|" * (2 * len(langs))]
+    for name, res in data["results"].items():
+        times = []
+        for lang in langs:
+            ms = res[lang]["seconds"] * 1000
+            if lang != "fly" and "fly" in res:
+                times.append(f"{ms:.1f} ms ({res[lang]['seconds'] / res['fly']['seconds']:.2f}×)")
+            else:
+                times.append(f"{ms:.1f} ms")
+        memory = [mb(res[lang]["peak_bytes"]) for lang in langs]
+        lines.append(f"| {name} | {res['inner']} | " + " | ".join(times + memory) + " |")
+    lines.append("")
+    lines += languages_table(data["languages"])
+    return lines
+
+
 def merge(folder, version):
     folder = Path(folder)
     parts = []
@@ -550,8 +640,10 @@ def main():
     parser.add_argument("--swiftc", default="swiftc")
     parser.add_argument("--languages", nargs="+", default=LANGUAGES, choices=LANGUAGES)
     parser.add_argument("--cases", nargs="+", default=CASES, choices=CASES)
-    parser.add_argument("--suites", nargs="+", default=["core", "game"], choices=["core", "game"],
-                        help="core: four programs in every language; game: the Benchmarks Game in Fly")
+    parser.add_argument("--suites", nargs="+", default=["core", "game", "awfy"], choices=["core", "game", "awfy"],
+                        help="core: four programs in every language; game: the Benchmarks Game in Fly; "
+                             "awfy: Are We Fast Yet in Fly")
+    parser.add_argument("--awfy-rounds", type=int, default=2, help="runs of the awfy harness (default 2)")
     parser.add_argument("--game-runs", type=int, default=2, help="runs per round of the game suite (default 2)")
     parser.add_argument("--game-rounds", type=int, default=2, help="rounds of the game suite (default 2)")
     parser.add_argument("--runs", type=int, default=5, help="runs per round (default 5)")

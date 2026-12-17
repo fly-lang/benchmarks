@@ -1,0 +1,86 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Towers — the towers of Hanoi: 13 disks moved from one pile to another.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class TowersDisk {
+
+    int size
+    TowersDisk next
+
+    public TowersDisk(const int size) {
+        this.size = size
+    }
+}
+
+public class Towers : Benchmark {
+
+    TowersDisk[] piles
+    int movesDone
+
+    // pushDisk — puts disk on top of a pile; it must be smaller than the top one
+    void pushDisk(const TowersDisk disk, const int pile) {
+        TowersDisk top = this.piles[pile]
+        if top != null && disk.size >= top.size {
+            fail 1, "Cannot put a big disk on a smaller one"
+        }
+        disk.next = top
+        this.piles[pile] = disk
+    }
+
+    // popDiskFrom — takes the top disk of a pile
+    TowersDisk popDiskFrom(const int pile) {
+        TowersDisk top = this.piles[pile]
+        if top == null {
+            fail 1, "Attempting to remove a disk from an empty pile"
+        }
+        this.piles[pile] = top.next
+        top.next = null
+        return top
+    }
+
+    // moveTopDisk — the top disk of one pile onto another
+    void moveTopDisk(const int fromPile, const int toPile) {
+        this.pushDisk(this.popDiskFrom(fromPile), toPile)
+        this.movesDone++
+    }
+
+    // buildTowerAt — disks + 1 disks on a pile, the largest at the bottom
+    void buildTowerAt(const int pile, const int disks) {
+        for int i = disks; i >= 0; i-- {
+            this.pushDisk(new TowersDisk(i), pile)
+        }
+    }
+
+    // moveDisks — disks disks from one pile to another, through the third
+    void moveDisks(const int disks, const int fromPile, const int toPile) {
+        if disks == 1 {
+            this.moveTopDisk(fromPile, toPile)
+        } else {
+            int otherPile = (3 - fromPile) - toPile
+            this.moveDisks(disks - 1, fromPile, otherPile)
+            this.moveTopDisk(fromPile, toPile)
+            this.moveDisks(disks - 1, otherPile, toPile)
+        }
+    }
+
+    public long benchmark() {
+        TowersDisk[] piles = {null, null, null}
+        this.piles = piles
+        this.buildTowerAt(0, 13)
+        this.movesDone = 0
+        this.moveDisks(13, 0, 1)
+        for int p = 0; p < 3; p++ {
+            TowersDisk disk = this.piles[p]
+            while disk != null {
+                TowersDisk next = disk.next
+                delete disk
+                disk = next
+            }
+        }
+        return this.movesDone
+    }
+
+    public bool verifyResult(const long result) {
+        return result == 8191
+    }
+}

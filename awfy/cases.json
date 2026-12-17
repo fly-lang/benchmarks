@@ -1,0 +1,15 @@
+{
+  "iterations": 10,
+  "benchmarks": {
+    "Bounce": 1500,
+    "List": 1500,
+    "Mandelbrot": 500,
+    "NBody": 250000,
+    "Permute": 1000,
+    "Queens": 1000,
+    "Richards": 100,
+    "Sieve": 3000,
+    "Storage": 1000,
+    "Towers": 600
+  }
+}

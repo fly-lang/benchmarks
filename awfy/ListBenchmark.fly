@@ -1,0 +1,94 @@
+import fly.data.List
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ListBenchmark — the benchmark List of Are We Fast Yet: Takeuchi's function on linked lists. (List
+// is the name of the list of fly.data.)
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class Element {
+
+    int val
+    Element next
+
+    public Element(const int v, const Element n) {
+        this.val = v
+        this.next = n
+    }
+
+    // sum — the values of this element and those after it
+    public int sum() {
+        if this.next == null {
+            return this.val
+        }
+        return this.val + this.next.sum()
+    }
+
+    // length — the number of elements from this one
+    public int length() {
+        if this.next == null {
+            return 1
+        }
+        return 1 + this.next.length()
+    }
+}
+
+public class ListBenchmark : Benchmark {
+
+    int takCount
+    // every element made by a run, deleted at its end: tak shares the tails of its lists
+    List<Element> made
+
+    public long benchmark() {
+        this.takCount = 0
+        this.made = new List<Element>()
+        Element result = this.tak(this.makeList(15), this.makeList(10), this.makeList(6))
+        long res = result.length() + result.sum()
+        this.release()
+        return res
+    }
+
+    // makeList — a list of length elements, length down to 1
+    Element makeList(const int length) {
+        if length == 0 {
+            return null
+        }
+        Element e = new Element(length, this.makeList(length - 1))
+        this.made.add(e)
+        return e
+    }
+
+    // isShorterThan — true when x has fewer elements than y
+    bool isShorterThan(const Element x, const Element y) {
+        Element xTail = x
+        Element yTail = y
+        while yTail != null {
+            if xTail == null {
+                return true
+            }
+            xTail = xTail.next
+            yTail = yTail.next
+        }
+        return false
+    }
+
+    // tak — Takeuchi's function on lists
+    Element tak(const Element x, const Element y, const Element z) {
+        this.takCount++
+        if this.isShorterThan(y, x) {
+            return this.tak(this.tak(x.next, y, z), this.tak(y.next, z, x), this.tak(z.next, x, y))
+        }
+        return z
+    }
+
+    // release — deletes every element of the run
+    void release() {
+        for e in this.made {
+            delete e
+        }
+        delete this.made
+    }
+
+    public bool verifyResult(const long result) {
+        return result == 65 && this.takCount == 2809
+    }
+}

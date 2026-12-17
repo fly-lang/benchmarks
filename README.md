@@ -55,6 +55,17 @@ sizes).
 `pidigits` needs integers of any size and `reverse-complement` is left for later. The times published by
 the Benchmarks Game come from its own machine: they are a guide, not a measure taken beside Fly's.
 
+## Are We Fast Yet, Fly only
+
+[`awfy/`](awfy) holds the benchmarks of [Are We Fast Yet](https://github.com/smarr/are-we-fast-yet), made
+to compare compilers across languages, ported to Fly from their Java version with the same harness:
+`awfy <Benchmark> <iterations> <inner-iterations>` times each iteration and checks its result against the
+published one. The sizes are those of its configuration ([`awfy/cases.json`](awfy/cases.json)), 10
+iterations; the table gives the median time of one. Sources and licenses: [`awfy/NOTICE.md`](awfy/NOTICE.md).
+
+Ported so far: the nine micro benchmarks (Bounce, List, Mandelbrot, NBody, Permute, Queens, Sieve, Storage,
+Towers) and Richards; DeltaBlue, CD, Havlak and Json follow.
+
 ## How it is measured
 
 | Language | Built and run with |

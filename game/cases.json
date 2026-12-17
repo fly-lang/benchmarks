@@ -2,43 +2,64 @@
   "nbody": {
     "title": "n-body",
     "size": "50 000 000",
-    "args": ["50000000"],
-    "sha256": "ee411877abc2256010d3cc651f94f41928e1bd65f71617587bcf980df8707fd5"
+    "args": [
+      "50000000"
+    ],
+    "sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d",
+    "text": true
   },
   "spectralnorm": {
     "title": "spectral-norm",
     "size": "5 500",
-    "args": ["5500"],
-    "sha256": "1de563fa6ac3de2542325bf99b1e3070237c7ca186563cb034f710730c4bcc00"
+    "args": [
+      "5500"
+    ],
+    "sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+    "text": true
   },
   "fannkuchredux": {
     "title": "fannkuch-redux",
     "size": "12",
-    "args": ["12"],
-    "sha256": "507a64c5ac9c66690c6a1f0adc41cb683630b5ef6d574d385c2412548ffe4c92"
+    "args": [
+      "12"
+    ],
+    "sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20",
+    "text": true
   },
   "mandelbrot": {
     "title": "mandelbrot",
     "size": "16 000",
-    "args": ["16000"],
+    "args": [
+      "16000"
+    ],
     "sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be"
   },
   "fasta": {
     "title": "fasta",
     "size": "25 000 000",
-    "args": ["25000000"],
+    "args": [
+      "25000000"
+    ],
     "sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
   },
   "knucleotide": {
     "title": "k-nucleotide",
     "size": "fasta 25 000 000",
-    "stdin": ["fasta", "25000000"],
-    "sha256": "3f6d79d5dc55541ad98b95083eeeb55efa94d68fed9e24905b8842e1036cda8b"
+    "stdin": [
+      "fasta",
+      "25000000"
+    ],
+    "sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7",
+    "text": true
   },
   "regexredux": {
     "title": "regex-redux",
     "size": "fasta 5 000 000",
-    "stdin": ["fasta", "5000000"],
-    "sha256": "ca5d9c9fc5669aa53fcef413566a302e2dcc3873c1595e0728f872c38018a211"
+    "stdin": [
+      "fasta",
+      "5000000"
+    ],
+    "sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af",
+    "text": true
   }
 }

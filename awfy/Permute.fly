@@ -1,0 +1,44 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Permute — every permutation of seven numbers, made by swapping, with a checksum.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class Permute : Benchmark {
+
+    int count
+    int checksum
+    int[] v
+
+    public long benchmark() {
+        this.count = 0
+        this.checksum = 0
+        this.v = {0, 1, 2, 3, 4, 5, 6}
+        this.permute(7)
+        return this.checksum
+    }
+
+    // permute — the permutations of the first n numbers
+    void permute(const int n) {
+        this.count++
+        if n != 1 {
+            this.permute(n - 1)
+            for int i = n - 2; i >= 0; i-- {
+                this.swap(n - 1, i)
+                this.permute(n - 1)
+                this.swap(n - 1, i)
+            }
+        } else {
+            this.checksum = ((this.checksum * 31) + this.v[0]) & 65535
+        }
+    }
+
+    // swap — exchanges the numbers at i and j
+    void swap(const int i, const int j) {
+        int tmp = this.v[i]
+        this.v[i] = this.v[j]
+        this.v[j] = tmp
+    }
+
+    public bool verifyResult(const long result) {
+        return result == 720 && this.count == 8660
+    }
+}

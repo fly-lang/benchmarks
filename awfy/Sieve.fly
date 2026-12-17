@@ -1,0 +1,34 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Sieve — the primes up to 5000, by the sieve of Eratosthenes.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class Sieve : Benchmark {
+
+    public long benchmark() {
+        bool[5000] flags
+        for int i = 0; i < 5000; i++ {
+            flags[i] = true
+        }
+        return this.sieve(flags, 5000)
+    }
+
+    // sieve — how many primes are up to size
+    int sieve(const bool[] flags, const int size) {
+        int primeCount = 0
+        for int i = 2; i <= size; i++ {
+            if flags[i - 1] {
+                primeCount++
+                int k = i + i
+                while k <= size {
+                    flags[k - 1] = false
+                    k = k + i
+                }
+            }
+        }
+        return primeCount
+    }
+
+    public bool verifyResult(const long result) {
+        return result == 669
+    }
+}

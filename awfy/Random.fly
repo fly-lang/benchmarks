@@ -1,0 +1,18 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Random — the generator of Are We Fast Yet: the same numbers in every language.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class Random {
+
+    int seed
+
+    public Random() {
+        this.seed = 74755
+    }
+
+    // The next number, from 0 to 65535.
+    public int next() {
+        this.seed = ((this.seed * 1309) + 13849) & 65535
+        return this.seed
+    }
+}

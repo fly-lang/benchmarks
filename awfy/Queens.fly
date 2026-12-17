@@ -1,0 +1,81 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Queens — eight queens on a chess board, none attacking another, found ten times.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class Queens : Benchmark {
+
+    bool[] freeMaxs
+    bool[] freeRows
+    bool[] freeMins
+    int[] queenRows
+    int count
+    int checksum
+
+    public long benchmark() {
+        this.count = 0
+        this.checksum = 0
+        bool result = true
+        for int i = 0; i < 10; i++ {
+            result = result && this.queens()
+        }
+        return (long)result
+    }
+
+    // queens — one solution; true when found
+    bool queens() {
+        bool[8] rows
+        bool[16] maxs
+        bool[16] mins
+        int[8] queenRows
+        for int i = 0; i < 8; i++ {
+            rows[i] = true
+            queenRows[i] = -1
+        }
+        for int i = 0; i < 16; i++ {
+            maxs[i] = true
+            mins[i] = true
+        }
+        this.freeRows = rows
+        this.freeMaxs = maxs
+        this.freeMins = mins
+        this.queenRows = queenRows
+        bool result = this.placeQueen(0)
+        this.checksum = ((((this.checksum * 31) + this.queenRows[0]) * 31) + this.queenRows[7]) & 65535
+        return result
+    }
+
+    // placeQueen — a queen in column c and the columns after it; true when all are placed
+    bool placeQueen(const int c) {
+        this.count++
+        for int r = 0; r < 8; r++ {
+            if this.getRowColumn(r, c) {
+                this.queenRows[r] = c
+                this.setRowColumn(r, c, false)
+                if c == 7 {
+                    return true
+                }
+                if this.placeQueen(c + 1) {
+                    return true
+                }
+                this.setRowColumn(r, c, true)
+            }
+        }
+        return false
+    }
+
+    // getRowColumn — true when no queen attacks row r, column c
+    bool getRowColumn(const int r, const int c) {
+        return this.freeRows[r] && this.freeMaxs[c + r] && this.freeMins[c - r + 7]
+    }
+
+    // setRowColumn — marks row r, column c as free (v) or attacked
+    void setRowColumn(const int r, const int c, const bool v) {
+        this.freeRows[r] = v
+        this.freeMaxs[c + r] = v
+        this.freeMins[c - r + 7] = v
+    }
+
+    public bool verifyResult(const long result) {
+        return result == 1 && this.count == 1130 && this.checksum == 20884
+    }
+}

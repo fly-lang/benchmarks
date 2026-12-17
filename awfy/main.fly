@@ -1,0 +1,75 @@
+import fly.data.List
+import fly.os.env
+import fly.os.io
+import fly.os.time
+import fly.os.time.Duration
+import fly.os.time.Time
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// The harness of Are We Fast Yet: `awfy <Benchmark> [iterations [inner-iterations]]` runs one benchmark
+// as many times as the iterations, each run timed, and prints what the harness of the other languages
+// prints.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// make — the benchmark named name
+Benchmark make(const string name) {
+    if name == "Bounce" {
+        return new Bounce()
+    } elsif name == "List" {
+        return new ListBenchmark()
+    } elsif name == "Mandelbrot" {
+        return new Mandelbrot()
+    } elsif name == "NBody" {
+        return new NBody()
+    } elsif name == "Permute" {
+        return new Permute()
+    } elsif name == "Queens" {
+        return new Queens()
+    } elsif name == "Richards" {
+        return new Richards()
+    } elsif name == "Sieve" {
+        return new Sieve()
+    } elsif name == "Storage" {
+        return new Storage()
+    } elsif name == "Towers" {
+        return new Towers()
+    }
+    fail 1, "No benchmark found with the name: {name}"
+}
+
+void main() {
+    List<string> args = env.argsGet()
+    if args.size() < 2 {
+        delete args
+        io.printLn("Harness benchmark [num-iterations [inner-iter]]")
+        env.exit(1)
+    }
+    string name = args.get(1)
+    int iterations = 1
+    int inner = 1
+    if args.size() > 2 {
+        iterations = str.toInt(args.get(2))
+    }
+    if args.size() > 3 {
+        inner = str.toInt(args.get(3))
+    }
+    delete args
+    Benchmark bench = make(name)
+    io.printLn("Starting {name} benchmark ...")
+    long total = 0
+    for int i = 0; i < iterations; i++ {
+        Time start = time.monotonic()
+        if bench.innerBenchmarkLoop(inner) == false {
+            fail 1, "Benchmark failed with incorrect result"
+        }
+        Duration took = time.diff(start, time.monotonic())
+        long runTime = took.nsec / 1000
+        io.printLn("{name}: iterations=1 runtime: {runTime}us")
+        total = total + runTime
+    }
+    io.printLn("{name}: iterations={iterations} average: {total / iterations}us total: {total}us")
+    io.printLn("")
+    io.printLn("Total Runtime: {total}us")
+    delete bench
+}

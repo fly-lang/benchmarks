@@ -1,0 +1,452 @@
+import fly.data.List
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Richards — Martin Richards' simulation of an operating system's task scheduler: an idle task, a
+// worker, two handlers and two devices pass packets until the idle task has counted down. A port of the
+// SOM version, by way of Are We Fast Yet. Fly has no downcast: each task's function is a closure that
+// holds its own data record, where the Java version casts the record handed to it.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class Packet {
+
+    Packet link
+    int identity
+    int kind
+    int datum
+    int[] data
+
+    public Packet(const Packet link, const int identity, const int kind) {
+        int[4] data
+        this.link = link
+        this.identity = identity
+        this.kind = kind
+        this.datum = 0
+        this.data = data
+    }
+}
+
+// appendPacket — packet added at the end of the queue that starts at queueHead; the new head
+Packet appendPacket(const Packet packet, const Packet queueHead) {
+    packet.link = null
+    if queueHead == null {
+        return packet
+    }
+    Packet mouse = queueHead
+    Packet link = mouse.link
+    while link != null {
+        mouse = link
+        link = mouse.link
+    }
+    mouse.link = packet
+    return queueHead
+}
+
+public class TaskState {
+
+    bool packetPending
+    bool taskWaiting
+    bool taskHolding
+
+    // packetPending — the state of a task that has a packet to work on
+    public void setPacketPendingState() {
+        this.packetPending = true
+        this.taskWaiting = false
+        this.taskHolding = false
+    }
+
+    // running — the state of a task that runs
+    public void running() {
+        this.packetPending = false
+        this.taskWaiting = false
+        this.taskHolding = false
+    }
+
+    // waiting — the state of a task that waits for a packet
+    public void waiting() {
+        this.packetPending = false
+        this.taskHolding = false
+        this.taskWaiting = true
+    }
+
+    // waitingWithPacket — the state of a task that waits and has a packet
+    public void waitingWithPacket() {
+        this.taskHolding = false
+        this.taskWaiting = true
+        this.packetPending = true
+    }
+
+    // isTaskHoldingOrWaiting — true when the task cannot run
+    public bool isTaskHoldingOrWaiting() {
+        return this.taskHolding || (this.packetPending == false && this.taskWaiting)
+    }
+
+    // isWaitingWithPacket — true when the task waits and has a packet
+    public bool isWaitingWithPacket() {
+        return this.packetPending && this.taskWaiting && this.taskHolding == false
+    }
+}
+
+// createState — a state: 0 running, 1 waiting, 2 waiting with a packet
+TaskState createState(const int kind) {
+    TaskState t = new TaskState()
+    if kind == 0 {
+        t.running()
+    } elsif kind == 1 {
+        t.waiting()
+    } else {
+        t.waitingWithPacket()
+    }
+    return t
+}
+
+public class TaskControlBlock : TaskState {
+
+    TaskControlBlock link
+    int identity
+    int priority
+    Packet input
+    (TaskControlBlock)(const Packet) function
+
+    public TaskControlBlock(const TaskControlBlock link, const int identity, const int priority,
+            const Packet initialWorkQueue, const TaskState initialState,
+            const (TaskControlBlock)(const Packet) function) {
+        this.link = link
+        this.identity = identity
+        this.priority = priority
+        this.input = initialWorkQueue
+        this.packetPending = initialState.packetPending
+        this.taskWaiting = initialState.taskWaiting
+        this.taskHolding = initialState.taskHolding
+        this.function = function
+    }
+
+    // addInputAndCheckPriority — packet queued for this task; the task to run next
+    public TaskControlBlock addInputAndCheckPriority(const Packet packet, const TaskControlBlock oldTask) {
+        if this.input == null {
+            this.input = packet
+            this.packetPending = true
+            if this.priority > oldTask.priority {
+                return this
+            }
+        } else {
+            this.input = appendPacket(packet, this.input)
+        }
+        return oldTask
+    }
+
+    // runTask — the task's function on its next packet; the task to run next
+    public TaskControlBlock runTask() {
+        Packet message = null
+        if this.isWaitingWithPacket() {
+            message = this.input
+            this.input = message.link
+            if this.input == null {
+                this.running()
+            } else {
+                this.setPacketPendingState()
+            }
+        }
+        return this.function(message)
+    }
+}
+
+public class DeviceTaskDataRecord {
+
+    Packet pending
+}
+
+public class HandlerTaskDataRecord {
+
+    Packet workIn
+    Packet deviceIn
+}
+
+public class IdleTaskDataRecord {
+
+    int control
+    int count
+
+    public IdleTaskDataRecord() {
+        this.control = 1
+        this.count = 10000
+    }
+}
+
+public class WorkerTaskDataRecord {
+
+    int destination
+    int count
+
+    public WorkerTaskDataRecord() {
+        this.destination = 2
+        this.count = 0
+    }
+}
+
+public class Scheduler {
+
+    static const int IDLER = 0
+    static const int WORKER = 1
+    static const int HANDLER_A = 2
+    static const int HANDLER_B = 3
+    static const int DEVICE_A = 4
+    static const int DEVICE_B = 5
+    static const int DEVICE_PACKET_KIND = 0
+    static const int WORK_PACKET_KIND = 1
+
+    TaskControlBlock taskList
+    TaskControlBlock currentTask
+    int currentTaskIdentity
+    TaskControlBlock[] taskTable
+    int queuePacketCount
+    int holdCount
+    // what the run made, deleted with the scheduler
+    List<Packet> packets
+    List<TaskState> states
+    List<DeviceTaskDataRecord> devices
+    List<HandlerTaskDataRecord> handlers
+    IdleTaskDataRecord idle
+    WorkerTaskDataRecord worker
+
+    public Scheduler() {
+        TaskControlBlock[] table = {null, null, null, null, null, null}
+        this.taskTable = table
+        this.taskList = null
+        this.packets = new List<Packet>()
+        this.states = new List<TaskState>()
+        this.devices = new List<DeviceTaskDataRecord>()
+        this.handlers = new List<HandlerTaskDataRecord>()
+    }
+
+    delete() {
+        TaskControlBlock t = this.taskList
+        while t != null {
+            TaskControlBlock next = t.link
+            delete t
+            t = next
+        }
+        for p in this.packets {
+            delete p
+        }
+        for s in this.states {
+            delete s
+        }
+        for d in this.devices {
+            delete d
+        }
+        for h in this.handlers {
+            delete h
+        }
+        delete this.packets
+        delete this.states
+        delete this.devices
+        delete this.handlers
+        delete this.idle
+        delete this.worker
+    }
+
+    // state — a state kept to be deleted with the scheduler
+    TaskState state(const int kind) {
+        TaskState s = createState(kind)
+        this.states.add(s)
+        return s
+    }
+
+    // createDevice — a device task
+    void createDevice(const int identity, const int priority, const Packet workPacket, const TaskState state) {
+        DeviceTaskDataRecord data = new DeviceTaskDataRecord()
+        this.devices.add(data)
+        this.createTask(identity, priority, workPacket, state, (const Packet work) {
+            Packet functionWork = work
+            if functionWork == null {
+                functionWork = data.pending
+                if functionWork == null {
+                    return this.markWaiting()
+                }
+                data.pending = null
+                return this.queuePacket(functionWork)
+            }
+            data.pending = functionWork
+            return this.holdSelf()
+        })
+    }
+
+    // createHandler — a handler task
+    void createHandler(const int identity, const int priority, const Packet workPacket, const TaskState state) {
+        HandlerTaskDataRecord data = new HandlerTaskDataRecord()
+        this.handlers.add(data)
+        this.createTask(identity, priority, workPacket, state, (const Packet work) {
+            if work != null {
+                if work.kind == Scheduler.WORK_PACKET_KIND {
+                    data.workIn = appendPacket(work, data.workIn)
+                } else {
+                    data.deviceIn = appendPacket(work, data.deviceIn)
+                }
+            }
+            Packet workIn = data.workIn
+            if workIn == null {
+                return this.markWaiting()
+            }
+            int count = workIn.datum
+            if count >= 4 {
+                data.workIn = workIn.link
+                return this.queuePacket(workIn)
+            }
+            Packet devicePacket = data.deviceIn
+            if devicePacket == null {
+                return this.markWaiting()
+            }
+            data.deviceIn = devicePacket.link
+            devicePacket.datum = workIn.data[count]
+            workIn.datum = count + 1
+            return this.queuePacket(devicePacket)
+        })
+    }
+
+    // createIdler — the idle task
+    void createIdler(const int identity, const int priority, const Packet work, const TaskState state) {
+        IdleTaskDataRecord data = new IdleTaskDataRecord()
+        this.idle = data
+        this.createTask(identity, priority, work, state, (const Packet w) {
+            data.count = data.count - 1
+            if data.count == 0 {
+                return this.holdSelf()
+            }
+            if (data.control & 1) == 0 {
+                data.control = data.control / 2
+                return this.release(Scheduler.DEVICE_A)
+            }
+            data.control = (data.control / 2) ^ 53256
+            return this.release(Scheduler.DEVICE_B)
+        })
+    }
+
+    // createPacket — a packet kept to be deleted with the scheduler
+    Packet createPacket(const Packet link, const int identity, const int kind) {
+        Packet p = new Packet(link, identity, kind)
+        this.packets.add(p)
+        return p
+    }
+
+    // createTask — a task at the head of the task list
+    void createTask(const int identity, const int priority, const Packet work, const TaskState state,
+            const (TaskControlBlock)(const Packet) block) {
+        TaskControlBlock t = new TaskControlBlock(this.taskList, identity, priority, work, state, block)
+        this.taskList = t
+        this.taskTable[identity] = t
+    }
+
+    // createWorker — the worker task
+    void createWorker(const int identity, const int priority, const Packet workPacket, const TaskState state) {
+        WorkerTaskDataRecord data = new WorkerTaskDataRecord()
+        this.worker = data
+        this.createTask(identity, priority, workPacket, state, (const Packet work) {
+            if work == null {
+                return this.markWaiting()
+            }
+            if data.destination == Scheduler.HANDLER_A {
+                data.destination = Scheduler.HANDLER_B
+            } else {
+                data.destination = Scheduler.HANDLER_A
+            }
+            work.identity = data.destination
+            work.datum = 0
+            for int i = 0; i < 4; i++ {
+                data.count = data.count + 1
+                if data.count > 26 {
+                    data.count = 1
+                }
+                work.data[i] = 65 + data.count - 1
+            }
+            return this.queuePacket(work)
+        })
+    }
+
+    // start — the whole simulation; true when its counts are the expected ones
+    public bool start() {
+        this.createIdler(Scheduler.IDLER, 0, null, this.state(0))
+        Packet workQ = this.createPacket(null, Scheduler.WORKER, Scheduler.WORK_PACKET_KIND)
+        workQ = this.createPacket(workQ, Scheduler.WORKER, Scheduler.WORK_PACKET_KIND)
+        this.createWorker(Scheduler.WORKER, 1000, workQ, this.state(2))
+        workQ = this.createPacket(null, Scheduler.DEVICE_A, Scheduler.DEVICE_PACKET_KIND)
+        workQ = this.createPacket(workQ, Scheduler.DEVICE_A, Scheduler.DEVICE_PACKET_KIND)
+        workQ = this.createPacket(workQ, Scheduler.DEVICE_A, Scheduler.DEVICE_PACKET_KIND)
+        this.createHandler(Scheduler.HANDLER_A, 2000, workQ, this.state(2))
+        workQ = this.createPacket(null, Scheduler.DEVICE_B, Scheduler.DEVICE_PACKET_KIND)
+        workQ = this.createPacket(workQ, Scheduler.DEVICE_B, Scheduler.DEVICE_PACKET_KIND)
+        workQ = this.createPacket(workQ, Scheduler.DEVICE_B, Scheduler.DEVICE_PACKET_KIND)
+        this.createHandler(Scheduler.HANDLER_B, 3000, workQ, this.state(2))
+        this.createDevice(Scheduler.DEVICE_A, 4000, null, this.state(1))
+        this.createDevice(Scheduler.DEVICE_B, 5000, null, this.state(1))
+        this.schedule()
+        return this.queuePacketCount == 23246 && this.holdCount == 9297
+    }
+
+    // findTask — the task of an identity
+    TaskControlBlock findTask(const int identity) {
+        TaskControlBlock t = this.taskTable[identity]
+        if t == null {
+            fail 1, "findTask failed"
+        }
+        return t
+    }
+
+    // holdSelf — the current task holds; the next task of the list
+    TaskControlBlock holdSelf() {
+        this.holdCount = this.holdCount + 1
+        this.currentTask.taskHolding = true
+        return this.currentTask.link
+    }
+
+    // queuePacket — packet sent to the task it names; the task to run next
+    TaskControlBlock queuePacket(const Packet packet) {
+        TaskControlBlock t = this.findTask(packet.identity)
+        this.queuePacketCount = this.queuePacketCount + 1
+        packet.link = null
+        packet.identity = this.currentTaskIdentity
+        return t.addInputAndCheckPriority(packet, this.currentTask)
+    }
+
+    // release — the task of an identity no longer holds; the task to run next
+    TaskControlBlock release(const int identity) {
+        TaskControlBlock t = this.findTask(identity)
+        t.taskHolding = false
+        if t.priority > this.currentTask.priority {
+            return t
+        }
+        return this.currentTask
+    }
+
+    // markWaiting — the current task waits; it stays the current one
+    TaskControlBlock markWaiting() {
+        this.currentTask.taskWaiting = true
+        return this.currentTask
+    }
+
+    // schedule — runs the tasks until none can run
+    void schedule() {
+        this.currentTask = this.taskList
+        while this.currentTask != null {
+            if this.currentTask.isTaskHoldingOrWaiting() {
+                this.currentTask = this.currentTask.link
+            } else {
+                this.currentTaskIdentity = this.currentTask.identity
+                this.currentTask = this.currentTask.runTask()
+            }
+        }
+    }
+}
+
+public class Richards : Benchmark {
+
+    public long benchmark() {
+        Scheduler s = new Scheduler()
+        bool ok = s.start()
+        delete s
+        return (long)ok
+    }
+
+    public bool verifyResult(const long result) {
+        return result == 1
+    }
+}

@@ -1,0 +1,88 @@
+import fly.data.List
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Bounce — 100 balls moved 50 times in a box, counting how often they bounce off a wall.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class Ball {
+
+    int x
+    int y
+    int xVel
+    int yVel
+
+    public Ball(const Random random) {
+        this.x = random.next() % 500
+        this.y = random.next() % 500
+        this.xVel = (random.next() % 300) - 150
+        this.yVel = (random.next() % 300) - 150
+    }
+
+    // bounce — one move; true when the ball hit a wall
+    public bool bounce() {
+        int xLimit = 500
+        int yLimit = 500
+        bool bounced = false
+        this.x = this.x + this.xVel
+        this.y = this.y + this.yVel
+        if this.x > xLimit {
+            this.x = xLimit
+            this.xVel = -abs(this.xVel)
+            bounced = true
+        }
+        if this.x < 0 {
+            this.x = 0
+            this.xVel = abs(this.xVel)
+            bounced = true
+        }
+        if this.y > yLimit {
+            this.y = yLimit
+            this.yVel = -abs(this.yVel)
+            bounced = true
+        }
+        if this.y < 0 {
+            this.y = 0
+            this.yVel = abs(this.yVel)
+            bounced = true
+        }
+        return bounced
+    }
+}
+
+// abs — the absolute value of v
+int abs(const int v) {
+    if v < 0 {
+        return -v
+    }
+    return v
+}
+
+public class Bounce : Benchmark {
+
+    public long benchmark() {
+        Random random = new Random()
+        int ballCount = 100
+        int bounces = 0
+        List<Ball> balls = new List<Ball>()
+        for int i = 0; i < ballCount; i++ {
+            balls.add(new Ball(random))
+        }
+        for int i = 0; i < 50; i++ {
+            for ball in balls {
+                if ball.bounce() {
+                    bounces++
+                }
+            }
+        }
+        for ball in balls {
+            delete ball
+        }
+        delete balls
+        delete random
+        return bounces
+    }
+
+    public bool verifyResult(const long result) {
+        return result == 1331
+    }
+}

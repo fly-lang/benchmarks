@@ -1,0 +1,22 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Benchmark — what every benchmark of Are We Fast Yet does: one run, and the check of its result.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public abstract class Benchmark {
+
+    // One run of the benchmark; its result, a number (a truth value is 1 or 0).
+    public abstract long benchmark()
+
+    // True when result is the one the benchmark must give.
+    public abstract bool verifyResult(const long result)
+
+    // Runs the benchmark inner times, checking each result; false at the first wrong one.
+    public bool innerBenchmarkLoop(const int inner) {
+        for int i = 0; i < inner; i++ {
+            if this.verifyResult(this.benchmark()) == false {
+                return false
+            }
+        }
+        return true
+    }
+}

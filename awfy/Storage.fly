@@ -1,0 +1,55 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// Storage — a tree of arrays seven levels deep: four children a node, leaves of 1 to 10 slots. Fly
+// has no array of anything, so a node is an object holding its array of children or its leaf.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class StorageNode {
+
+    StorageNode[] children
+    int[] leaf
+
+    delete() {
+        for child in this.children {
+            delete child
+        }
+    }
+}
+
+public class Storage : Benchmark {
+
+    int count
+    int leafSum
+
+    public long benchmark() {
+        Random random = new Random()
+        this.count = 0
+        this.leafSum = 0
+        StorageNode tree = this.buildTreeDepth(7, random)
+        delete tree
+        delete random
+        return this.leafSum
+    }
+
+    // buildTreeDepth — a tree of the given depth
+    StorageNode buildTreeDepth(const int depth, const Random random) {
+        this.count++
+        StorageNode node = new StorageNode()
+        if depth == 1 {
+            int size = random.next() % 10 + 1
+            int[size] leaf
+            node.leaf = leaf
+            this.leafSum = this.leafSum + size
+        } else {
+            StorageNode a = this.buildTreeDepth(depth - 1, random)
+            StorageNode b = this.buildTreeDepth(depth - 1, random)
+            StorageNode c = this.buildTreeDepth(depth - 1, random)
+            StorageNode d = this.buildTreeDepth(depth - 1, random)
+            node.children = {a, b, c, d}
+        }
+        return node
+    }
+
+    public bool verifyResult(const long result) {
+        return result == 22420 && this.count == 5461
+    }
+}

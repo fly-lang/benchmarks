@@ -1,0 +1,37 @@
+import fly.data.List
+import fly.os.io
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// strings — a text of 1 000 000 lines "<index>,<number>" built by appending, split back into lines,
+// each line parsed again.
+// ─────────────────────────────────────────────────────────────────────────────
+
+void main() {
+    const int n = 1000000
+    string text = ""
+    long x = 42
+    for int i = 0; i < n; i++ {
+        x = x * 48271 % 2147483647
+        text += "{i},{x % 1000000}\n"
+    }
+    List<string> lines = str.split(text, "\n")
+    int count = 0
+    long sum = 0
+    for line in lines {
+        if str.len(line) == 0 {
+            continue
+        }
+        bool found = false
+        int comma = 0
+        found, comma = str.find(line, ",")
+        long index = str.toLong(str.substring(line, 0, comma))
+        if index != count {
+            fail 1, "line {count} reads {index}"
+        }
+        sum = sum + str.toLong(str.substring(line, comma + 1, str.len(line)))
+        count++
+    }
+    io.printLn("strings bytes={str.len(text)} lines={count} sum={sum}")
+    delete lines
+}

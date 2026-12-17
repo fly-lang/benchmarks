@@ -1,0 +1,26 @@
+import fly.data.Map
+import fly.os.io
+
+// ─────────────────────────────────────────────────────────────────────────────
+// map — 2 000 000 words counted in a Map<string, int>.
+// ─────────────────────────────────────────────────────────────────────────────
+
+void main() {
+    const int n = 2000000
+    Map<string, int> counts = new Map<string, int>()
+    long x = 42
+    for int i = 0; i < n; i++ {
+        x = x * 48271 % 2147483647
+        string word = "w{x % 100000}"
+        bool found = false
+        int k = 0
+        found, k = counts.find(word)
+        counts.put(word, k + 1)
+    }
+    long squares = 0
+    for e in counts {
+        squares = squares + (long)e.value * e.value
+    }
+    io.printLn("map words={n} distinct={counts.size()} squares={squares}")
+    delete counts
+}

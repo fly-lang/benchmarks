@@ -1,0 +1,127 @@
+name: Benchmarks
+
+# Measures a published release of Fly against the release before it, C++, Java and Python,
+# on Linux, macOS and Windows, and commits the tables to results/<version>/. Started by hand,
+# or by the release workflow of fly-lang/fly with the version it has just published.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The Fly release to measure, e.g. 0.24.0
+        required: true
+      previous:
+        description: The release to compare it with (default, the one before it)
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ inputs.version }}
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      FLYLANG_HOME: ${{ runner.temp }}/flylang
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: The release before
+        run: |
+          before="${{ inputs.previous }}"
+          if [ -z "$before" ]; then
+            before=$(gh release list -R fly-lang/fly -L 100 --exclude-drafts --exclude-pre-releases \
+                --json tagName --jq '
+                (env.VERSION | split(".") | map(tonumber)) as $new |
+                [.[].tagName | ltrimstr("v") | split(".") | map(tonumber) | select(. < $new)] |
+                max | map(tostring) | join(".")')
+          fi
+          echo "PREVIOUS=$before" | tee -a "$GITHUB_ENV"
+          gh release download "v$VERSION" -R fly-lang/fly -p 'install.*' -D installer
+
+      - name: Install Fly (Linux, macOS)
+        if: runner.os != 'Windows'
+        run: |
+          sh installer/install.sh --version "$VERSION" --no-modify-path
+          sh installer/install.sh --version "$PREVIOUS" --no-modify-path
+          echo "FLY=$FLYLANG_HOME/versions/$VERSION/bin/fly" >> "$GITHUB_ENV"
+          echo "FLY_PREVIOUS=$FLYLANG_HOME/versions/$PREVIOUS/bin/fly" >> "$GITHUB_ENV"
+
+      - name: Install Fly (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $install = [scriptblock]::Create((Get-Content installer/install.ps1 -Raw))
+          foreach ($v in $env:VERSION, $env:PREVIOUS) {
+            & $install -Version $v -NoModifyPath
+            if ($LASTEXITCODE) { throw "Fly $v was not installed" }
+          }
+          "FLY=$env:FLYLANG_HOME\versions\$env:VERSION\fly.exe" >> $env:GITHUB_ENV
+          "FLY_PREVIOUS=$env:FLYLANG_HOME\versions\$env:PREVIOUS\fly.exe" >> $env:GITHUB_ENV
+
+      # cl.exe is on the runner, but its environment is set by vcvars64.bat.
+      - name: The C++ compiler (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { "$($Matches[1])=$($Matches[2])" >> $env:GITHUB_ENV }
+          }
+
+      - name: Measure
+        run: |
+          python run.py --fly "$FLY" --previous "$FLY_PREVIOUS" --fly-label "$VERSION" \
+              --previous-label "$PREVIOUS" --out "results/$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.os }}
+          path: results/${{ inputs.version }}
+
+  publish:
+    needs: measure
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: results-*
+          path: results/${{ inputs.version }}
+          merge-multiple: true
+
+      - name: Commit the tables
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 run.py --merge "results/$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "results/$VERSION"
+          git commit -m "Benchmarks of Fly $VERSION"
+          git push

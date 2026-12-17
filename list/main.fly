@@ -1,0 +1,23 @@
+import fly.data.List
+import fly.os.io
+
+// ─────────────────────────────────────────────────────────────────────────────
+// list — 5 000 000 integers added to a List, sorted, folded into a checksum.
+// ─────────────────────────────────────────────────────────────────────────────
+
+void main() {
+    const int n = 5000000
+    List<int> xs = new List<int>()
+    long x = 42
+    for int i = 0; i < n; i++ {
+        x = x * 48271 % 2147483647
+        xs.add((int)(x % 1000000))
+    }
+    xs.sort()
+    long c = 0
+    for v in xs {
+        c = (c * 31 + v) % 1000000007
+    }
+    io.printLn("list n={n} checksum={c}")
+    delete xs
+}

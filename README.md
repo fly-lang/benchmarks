@@ -9,7 +9,7 @@ How fast [Fly](https://flylang.org) programs are, in three suites:
 - **Are We Fast Yet**: its fourteen benchmarks ported to Fly, beside its Java version on the same machine, and
   set against the factors over Java it published.
 
-The tables are measured for each release of Fly, on Linux, Windows and macOS, and published as a
+The tables are measured for each release of Fly, on Linux and Windows, and published as a
 [release of this repository](https://github.com/fly-lang/benchmarks/releases), one per version of Fly:
 `v0.24.0` holds the tables of Fly 0.24.0 in its notes and, to download, the tables and the measures of each
 system (`.md`, and `.json` with every run). The numbers inform: no threshold blocks a release.
@@ -109,9 +109,9 @@ published ([`awfy/published.json`](awfy/published.json): Crystal, Node.js, Ruby 
 - how far apart the shortest runs of the two rounds are: that is how much two measures on the same machine
   agree. The margin stated with it is 10%.
 
-The machines are the GitHub runners (`ubuntu-latest`, `windows-latest`, `macos-latest`). On macOS C++ is
-`clang++ -O2`, and Swift is measured too; the workflow leaves macOS out when started with `macos: false` (its
-runners are sometimes queued for a long time, and the whole measure waits for them). The runners are shared, and their speed changes
+The machines are the GitHub runners (`ubuntu-latest`, `windows-latest`). macOS only when asked (the input
+`macos` of the workflow): its runners are often queued for a long time or not acquired, and the whole measure
+would wait for them. There C++ is `clang++ -O2`, and Swift is measured too. The runners are shared, and their speed changes
 from one run to the next: compare the columns of one table, not the tables of two releases. Each table names
 the processor, the system, and the version and options of every compiler.
 

@@ -1,4 +1,4 @@
 build/
 measured/
-results/local/
+dist/
 __pycache__/

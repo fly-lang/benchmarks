@@ -1,8 +1,10 @@
 # Fly benchmarks
 
 How fast [Fly](https://flylang.org) programs are, compared with the release of Fly before them, C++, Java and
-Python. The tables are measured at each release of Fly, on Linux and Windows, and kept in
-[`results/`](results), one folder per release.
+Python. The tables are measured at each release of Fly, on Linux and Windows, and published as a
+[release of this repository](https://github.com/fly-lang/benchmarks/releases), one per version of Fly:
+`v0.24.0` holds the tables of Fly 0.24.0 in its notes and, to download, the table and the measures of each
+system (`.md`, and `.json` with every run).
 
 The numbers inform: no threshold blocks a release.
 
@@ -57,7 +59,7 @@ releases. Each table names the processor, the system, and the version and option
 The workflow [Benchmarks](.github/workflows/benchmarks.yml) is started by hand with the version to measure
 (and, if wanted, the version to compare it with), or by the release workflow of
 [fly-lang/fly](https://github.com/fly-lang/fly) once a release is published. It installs both versions with
-the published installer, measures on each system and commits `results/<version>/`.
+the published installer, measures on each system and publishes the release `v<version>`; measured again, the release is replaced.
 
 On a machine of your own, with Python 3, a C++ compiler, a JDK and Fly installed:
 
@@ -65,7 +67,7 @@ On a machine of your own, with Python 3, a C++ compiler, a JDK and Fly installed
 python3 run.py --fly ~/.flylang/versions/0.24.0/bin/fly --previous ~/.flylang/versions/0.23.0/bin/fly
 ```
 
-The table goes to `results/local/`. `--languages` and `--cases` take a part, `--runs` and `--rounds` change
+The tables go to `measured/`. `--languages` and `--cases` take a part, `--runs` and `--rounds` change
 the count, `--check` exits with 3 when the rounds differ more than `--margin`.
 
 ## License

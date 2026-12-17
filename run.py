@@ -9,8 +9,8 @@ of the executable; it also says how far apart the shortest runs of the rounds ar
 much two measures on this machine can be trusted to agree.
 
     python3 run.py --fly ~/.flylang/versions/0.24.0/bin/fly \
-                   --previous ~/.flylang/versions/0.23.0/bin/fly --out results/0.24.0
-    python3 run.py --merge results/0.24.0      # one README.md from the systems' tables
+                   --previous ~/.flylang/versions/0.23.0/bin/fly --out measured
+    python3 run.py --merge measured --version 0.24.0   # one README.md from the systems' tables
 
 Only the Python standard library is used: the script runs as it is on Linux, macOS and
 Windows.
@@ -355,7 +355,7 @@ def table(data):
     return "\n".join(lines)
 
 
-def merge(folder):
+def merge(folder, version):
     folder = Path(folder)
     parts = []
     for name in ("linux", "macos", "windows"):
@@ -364,7 +364,6 @@ def merge(folder):
             parts.append(md.read_text(encoding="utf-8"))
     if not parts:
         sys.exit(f"error: no table in {folder}")
-    version = folder.name
     head = [f"# Fly {version} benchmarks", "",
             "The same four programs in Fly, the release before it, C++, Java and Python, on the GitHub "
             "runners of each system. The runners are shared machines: compare the columns of one table, "
@@ -392,11 +391,14 @@ def main():
                         help="how far apart, in percent, the shortest runs of two rounds may be (default 10)")
     parser.add_argument("--check", action="store_true", help="exit with 3 when the rounds differ more than the margin")
     parser.add_argument("--build", default=str(ROOT / "build"), help="where the programs are built")
-    parser.add_argument("--out", default=str(ROOT / "results" / "local"), help="where the table is written")
+    parser.add_argument("--out", default=str(ROOT / "measured"), help="where the table is written")
     parser.add_argument("--merge", metavar="DIR", help="write DIR/README.md from the tables of the systems")
+    parser.add_argument("--version", help="with --merge: the Fly version the tables measure")
     args = parser.parse_args()
     if args.merge:
-        merge(args.merge)
+        if not args.version:
+            sys.exit("error: --merge needs --version")
+        merge(args.merge, args.version)
         return
     if args.java and not shutil.which(args.java) and "java" in args.languages:
         sys.exit("error: java is not on PATH (--languages leaves it out)")

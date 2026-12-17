@@ -1,9 +1,9 @@
 name: Benchmarks
 
 # Measures a published release of Fly against the release before it, C++, Java and Python,
-# on Linux and Windows (and macOS when it is in the matrix), and commits the tables to
-# results/<version>/. Started by hand, or by the release workflow of fly-lang/fly with the
-# version it has just published.
+# on Linux and Windows (and macOS when it is in the matrix), and publishes the tables as the
+# release v<version> of this repository. Started by hand, or by the release workflow of
+# fly-lang/fly with the version it has just published.
 on:
   workflow_dispatch:
     inputs:
@@ -105,32 +105,43 @@ jobs:
           name: results-${{ matrix.os }}
           path: measured
 
+  # One release of this repository per measured version of Fly, tag v<version>: the tables
+  # in its notes, and the files of each system to download. A measure made again replaces
+  # the release, so no table of an earlier run stays.
   publish:
     needs: measure
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
-
-      # A measure made again replaces the whole folder: no table of an earlier run stays.
-      - name: Clear the earlier tables
-        run: rm -rf "results/${{ inputs.version }}"
 
       - uses: actions/download-artifact@v4
         with:
           pattern: results-*
-          path: results/${{ inputs.version }}
+          path: measured
           merge-multiple: true
 
-      - name: Commit the tables
-        env:
-          VERSION: ${{ inputs.version }}
+      - name: Publish the release
         run: |
-          python3 run.py --merge "results/$VERSION"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "results/$VERSION"
-          git commit -m "Benchmarks of Fly $VERSION"
-          git push
+          python3 run.py --merge measured --version "$VERSION"
+          mkdir dist
+          cp measured/README.md "dist/fly-$VERSION-benchmarks.md"
+          for f in measured/*.json measured/*.md; do
+            name=$(basename "$f")
+            [ "$name" = README.md ] || cp "$f" "dist/fly-$VERSION-$name"
+          done
+          if gh release view "v$VERSION" > /dev/null 2>&1; then
+            gh release delete "v$VERSION" --cleanup-tag --yes
+          fi
+          # Only the newest version measured is the latest release.
+          newest=$( (gh release list -L 100 --json tagName --jq '.[].tagName' | sed 's/^v//'; echo "$VERSION") \
+              | sort -V | tail -1)
+          latest=false
+          [ "$newest" = "$VERSION" ] && latest=true
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "Fly $VERSION benchmarks" \
+              --notes-file measured/README.md --latest="$latest"

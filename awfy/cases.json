@@ -15,5 +15,6 @@
     "Sieve": 3000,
     "Storage": 1000,
     "Towers": 600
-  }
+  },
+  "java_iterations": 100
 }

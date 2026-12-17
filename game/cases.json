@@ -1,65 +1,242 @@
 {
-  "nbody": {
-    "title": "n-body",
-    "size": "50 000 000",
-    "args": [
-      "50000000"
-    ],
-    "sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d",
-    "text": true
+  "published": {
+    "site": "https://benchmarksgame-team.pages.debian.net/benchmarksgame/",
+    "read": "2026-12-17",
+    "machine": "Intel i5-3330, 4 cores at 3.0 GHz, Ubuntu 24.04",
+    "secs": "the lowest elapsed time of 12 runs",
+    "cpu": "the CPU time of the run"
   },
-  "spectralnorm": {
-    "title": "spectral-norm",
-    "size": "5 500",
-    "args": [
-      "5500"
-    ],
-    "sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
-    "text": true
-  },
-  "fannkuchredux": {
-    "title": "fannkuch-redux",
-    "size": "12",
-    "args": [
-      "12"
-    ],
-    "sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20",
-    "text": true
-  },
-  "mandelbrot": {
-    "title": "mandelbrot",
-    "size": "16 000",
-    "args": [
-      "16000"
-    ],
-    "sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be"
-  },
-  "fasta": {
-    "title": "fasta",
-    "size": "25 000 000",
-    "args": [
-      "25000000"
-    ],
-    "sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
-  },
-  "knucleotide": {
-    "title": "k-nucleotide",
-    "size": "fasta 25 000 000",
-    "stdin": [
-      "fasta",
-      "25000000"
-    ],
-    "sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7",
-    "text": true
-  },
-  "regexredux": {
-    "title": "regex-redux",
-    "size": "fasta 5 000 000",
-    "stdin": [
-      "fasta",
-      "5000000"
-    ],
-    "sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af",
-    "text": true
+  "cases": {
+    "nbody": {
+      "title": "n-body",
+      "size": "50 000 000",
+      "args": [
+        "50000000"
+      ],
+      "sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d",
+      "text": true,
+      "ref": {
+        "c": {
+          "page": "nbody-gcc-9",
+          "program": "C gcc #9",
+          "flags": [
+            "-pipe",
+            "-Wall",
+            "-O3",
+            "-fomit-frame-pointer",
+            "-march=ivybridge"
+          ],
+          "libs": [],
+          "secs": 2.1,
+          "cpu": 2.1
+        },
+        "java": {
+          "page": "nbody-graalvmaot-4",
+          "class": "nbody",
+          "program": "Java naot #4",
+          "secs": 6.02,
+          "cpu": 6.02
+        }
+      }
+    },
+    "spectralnorm": {
+      "title": "spectral-norm",
+      "size": "5 500",
+      "args": [
+        "5500"
+      ],
+      "sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+      "text": true,
+      "ref": {
+        "c": {
+          "page": "spectralnorm-gcc-8",
+          "program": "C gcc #8",
+          "flags": [
+            "-pipe",
+            "-Wall",
+            "-O3",
+            "-fomit-frame-pointer",
+            "-march=ivybridge"
+          ],
+          "libs": [
+            "-lm"
+          ],
+          "secs": 5.41,
+          "cpu": 5.4
+        },
+        "java": {
+          "page": "spectralnorm-graalvmaot-8",
+          "class": "spectralnorm",
+          "program": "Java naot #8",
+          "secs": 5.35,
+          "cpu": 5.34
+        }
+      }
+    },
+    "fannkuchredux": {
+      "title": "fannkuch-redux",
+      "size": "12",
+      "args": [
+        "12"
+      ],
+      "sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20",
+      "text": true,
+      "ref": {
+        "c": {
+          "page": "fannkuchredux-gcc-4",
+          "program": "C gcc #4",
+          "flags": [
+            "-pipe",
+            "-Wall",
+            "-O3",
+            "-fomit-frame-pointer",
+            "-march=ivybridge"
+          ],
+          "libs": [],
+          "secs": 14.05,
+          "cpu": 14.04
+        },
+        "java": {
+          "page": "fannkuchredux-graalvmaot-3",
+          "class": "fannkuchredux",
+          "program": "Java naot #3",
+          "secs": 34.41,
+          "cpu": 34.4
+        }
+      }
+    },
+    "mandelbrot": {
+      "title": "mandelbrot",
+      "size": "16 000",
+      "args": [
+        "16000"
+      ],
+      "sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+      "ref": {
+        "c": {
+          "page": "mandelbrot-gcc-8",
+          "program": "C gcc #8",
+          "flags": [
+            "-pipe",
+            "-Wall",
+            "-O3",
+            "-fomit-frame-pointer",
+            "-march=ivybridge"
+          ],
+          "libs": [],
+          "secs": 25.17,
+          "cpu": 25.16
+        },
+        "java": {
+          "page": "mandelbrot-graalvmaot-8",
+          "class": "mandelbrot",
+          "program": "Java naot #8",
+          "secs": 28.57,
+          "cpu": 28.56
+        }
+      }
+    },
+    "fasta": {
+      "title": "fasta",
+      "size": "25 000 000",
+      "args": [
+        "25000000"
+      ],
+      "sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa",
+      "ref": {
+        "c": {
+          "page": "fasta-gcc-3",
+          "program": "C gcc #3",
+          "flags": [
+            "-pipe",
+            "-Wall",
+            "-O3",
+            "-fomit-frame-pointer",
+            "-march=ivybridge"
+          ],
+          "libs": [],
+          "secs": 0.79,
+          "cpu": 0.78
+        },
+        "java": {
+          "page": "fasta-graalvmaot-4",
+          "class": "fasta",
+          "program": "Java naot #4",
+          "secs": 3.26,
+          "cpu": 3.26
+        }
+      }
+    },
+    "knucleotide": {
+      "title": "k-nucleotide",
+      "size": "fasta 25 000 000",
+      "stdin": [
+        "fasta",
+        "25000000"
+      ],
+      "sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7",
+      "text": true,
+      "ref": {
+        "c": {
+          "page": "knucleotide-gcc-1",
+          "program": "C gcc",
+          "flags": [
+            "-pipe",
+            "-Wall",
+            "-O3",
+            "-fomit-frame-pointer",
+            "-march=ivybridge",
+            "-fopenmp",
+            "-I{include}"
+          ],
+          "libs": [],
+          "secs": 3.58,
+          "cpu": 11.88
+        },
+        "java": {
+          "page": "knucleotide-graalvmaot-8",
+          "class": "knucleotide",
+          "program": "Java naot #8",
+          "secs": 85.57,
+          "cpu": 86.86
+        }
+      }
+    },
+    "regexredux": {
+      "title": "regex-redux",
+      "size": "fasta 5 000 000",
+      "stdin": [
+        "fasta",
+        "5000000"
+      ],
+      "sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af",
+      "text": true,
+      "ref": {
+        "c": {
+          "page": "regexredux-gcc-5",
+          "program": "C gcc #5",
+          "flags": [
+            "-pipe",
+            "-Wall",
+            "-O3",
+            "-fomit-frame-pointer",
+            "-march=ivybridge",
+            "-fopenmp"
+          ],
+          "libs": [
+            "-lpcre2-8"
+          ],
+          "secs": 0.81,
+          "cpu": 2.04
+        },
+        "java": {
+          "page": "regexredux-graalvmaot-6",
+          "class": "regexredux",
+          "program": "Java naot #6",
+          "secs": 7.66,
+          "cpu": 21.92
+        }
+      }
+    }
   }
 }

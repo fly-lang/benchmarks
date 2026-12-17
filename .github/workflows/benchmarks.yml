@@ -1,19 +1,16 @@
 name: Benchmarks
 
-# Measures a published release of Fly against the release before it, C++, Rust, Go, Java and
-# Python (and Swift on macOS), on Linux and Windows (and macOS when asked), and publishes the tables as the
-# release v<version> of this repository. Started by hand, or by the release workflow of
-# fly-lang/fly with the version it has just published.
+# Measures a published release of Fly against C++, Rust, Go, Java and Python (and Swift on
+# macOS), and against the C and Java programs of the Benchmarks Game and Are We Fast Yet, on
+# Linux and Windows (and macOS when asked), and publishes the tables as the release
+# v<version> of this repository. Started by hand, or by the release workflow of fly-lang/fly
+# with the version it has just published.
 on:
   workflow_dispatch:
     inputs:
       version:
         description: The Fly release to measure, e.g. 0.24.0
         required: true
-      previous:
-        description: The release to compare it with (default, the one before it)
-        required: false
-        default: ""
       macos:
         description: Measure on macOS too (its runners are often queued long); Swift is measured there only
         type: boolean
@@ -49,7 +46,6 @@ jobs:
         run: echo "FLYLANG_HOME=$RUNNER_TEMP/flylang" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
-        if: matrix.suite == 'core'
         with:
           distribution: temurin
           java-version: "21"
@@ -64,42 +60,32 @@ jobs:
           go-version: stable
           cache: false
 
+      # The C program of regex-redux in the Benchmarks Game uses PCRE2.
+      - name: PCRE2 (Linux)
+        if: runner.os == 'Linux' && matrix.suite == 'game'
+        run: sudo apt-get install -y libpcre2-dev
+
       - name: Rust
         if: matrix.suite == 'core'
         run: rustup update stable && rustup default stable
 
-      - name: The release before
-        run: |
-          before="${{ inputs.previous }}"
-          if [ -z "$before" ]; then
-            before=$(gh release list -R fly-lang/fly -L 100 --exclude-drafts --exclude-pre-releases \
-                --json tagName --jq '
-                (env.VERSION | split(".") | map(tonumber)) as $new |
-                [.[].tagName | ltrimstr("v") | split(".") | map(tonumber) | select(. < $new)] |
-                max | map(tostring) | join(".")')
-          fi
-          echo "PREVIOUS=$before" | tee -a "$GITHUB_ENV"
-          gh release download "v$VERSION" -R fly-lang/fly -p 'install.*' -D installer
+      - name: The installer of the release
+        run: gh release download "v$VERSION" -R fly-lang/fly -p 'install.*' -D installer
 
       - name: Install Fly (Linux, macOS)
         if: runner.os != 'Windows'
         run: |
           sh installer/install.sh --version "$VERSION" --no-modify-path
-          sh installer/install.sh --version "$PREVIOUS" --no-modify-path
           echo "FLY=$FLYLANG_HOME/versions/$VERSION/bin/fly" >> "$GITHUB_ENV"
-          echo "FLY_PREVIOUS=$FLYLANG_HOME/versions/$PREVIOUS/bin/fly" >> "$GITHUB_ENV"
 
       - name: Install Fly (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $install = [scriptblock]::Create((Get-Content installer/install.ps1 -Raw))
-          foreach ($v in $env:VERSION, $env:PREVIOUS) {
-            & $install -Version $v -NoModifyPath
-            if ($LASTEXITCODE) { throw "Fly $v was not installed" }
-          }
+          & $install -Version $env:VERSION -NoModifyPath
+          if ($LASTEXITCODE) { throw "Fly $env:VERSION was not installed" }
           "FLY=$env:FLYLANG_HOME\versions\$env:VERSION\fly.exe" >> $env:GITHUB_ENV
-          "FLY_PREVIOUS=$env:FLYLANG_HOME\versions\$env:PREVIOUS\fly.exe" >> $env:GITHUB_ENV
 
       # cl.exe is on the runner, but its environment is set by vcvars64.bat.
       - name: The C++ compiler (Windows)
@@ -114,8 +100,7 @@ jobs:
 
       - name: Measure
         run: |
-          python run.py --fly "$FLY" --previous "$FLY_PREVIOUS" --fly-label "$VERSION" \
-              --previous-label "$PREVIOUS" --suites ${{ matrix.suite }} --out measured
+          python run.py --fly "$FLY" --fly-label "$VERSION" --suites ${{ matrix.suite }} --out measured
 
       - uses: actions/upload-artifact@v4
         with:

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Runs the benchmarks of Fly against C++, Java and Python and writes their table.
+"""Runs the benchmarks of Fly against C++, Rust, Go, Java and Python, and the Benchmarks Game and
+Are We Fast Yet beside their C and Java programs, and writes their tables.
 
 Every program is built once per language, then run ROUNDS x RUNS times, the languages in
 turn so that a slow moment of the machine falls on all of them. A run counts only when it
@@ -8,8 +9,7 @@ table gives the shortest time (a shared machine only adds time), the median peak
 of the executable; it also says how far apart the shortest runs of the rounds are, which is how
 much two measures on this machine can be trusted to agree.
 
-    python3 run.py --fly ~/.flylang/versions/0.24.0/bin/fly \
-                   --previous ~/.flylang/versions/0.23.0/bin/fly --out measured
+    python3 run.py --fly ~/.flylang/versions/0.24.0/bin/fly --out measured
     python3 run.py --merge measured --version 0.24.0   # one README.md from the systems' tables
 
 Only the Python standard library is used: the script runs as it is on Linux, macOS and
@@ -32,8 +32,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 CASES = ["list", "map", "strings", "objects"]
-LANGUAGES = ["fly", "previous", "cpp", "rust", "go", "swift", "java", "python"]
-NATIVE = ["fly", "previous", "cpp", "rust", "go", "swift"]
+LANGUAGES = ["fly", "cpp", "rust", "go", "swift", "java", "python"]
+NATIVE = ["fly", "cpp", "rust", "go", "swift"]
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -146,7 +146,6 @@ class Toolchains:
 
     def __init__(self, args):
         self.fly = args.fly
-        self.previous = args.previous
         self.cxx = args.cxx or default_cxx()
         self.java = args.java
         self.javac = args.javac
@@ -155,7 +154,7 @@ class Toolchains:
         self.rustc = args.rustc
         self.swiftc = args.swiftc
         self.msvc = Path(self.cxx).stem.lower() == "cl"
-        self.labels = {"fly": args.fly_label, "previous": args.previous_label}
+        self.label = args.fly_label
 
     def fly_version(self, fly):
         line = first_line([fly, "--version"]) or ""
@@ -164,10 +163,9 @@ class Toolchains:
 
     def describe(self, lang):
         """(column title, version line, options) of a language."""
-        if lang in ("fly", "previous"):
-            fly = self.fly if lang == "fly" else self.previous
-            version = self.fly_version(fly)
-            label = self.labels[lang] or version
+        if lang == "fly":
+            version = self.fly_version(self.fly)
+            label = self.label or version
             return f"Fly {label}", f"fly {version}", "-O2 (every run-time check on)"
         if lang == "cpp":
             if self.msvc:
@@ -192,9 +190,8 @@ class Toolchains:
         returns the command that runs it and the executable."""
         src = src or ROOT / case
         out.mkdir(parents=True, exist_ok=True)
-        if lang in ("fly", "previous"):
-            fly = self.fly if lang == "fly" else self.previous
-            check([fly, "--src-dir", str(src), "-O2", "-o", case, "--out-dir", str(out)])
+        if lang == "fly":
+            check([self.fly, "--src-dir", str(src), "-O2", "-o", case, "--out-dir", str(out)])
             exe = out / (case + EXE)
             return [str(exe)], exe
         if lang == "cpp":
@@ -339,8 +336,6 @@ def describe_all(tools, langs):
 def measure_core(args, tools, build):
     """The four programs in every language; every language must print the same line."""
     langs = [lang for lang in LANGUAGES if lang in args.languages]
-    if "previous" in langs and not args.previous:
-        langs.remove("previous")
     if "swift" in langs and sys.platform != "darwin":
         langs.remove("swift")           # Swift is measured on macOS only
     cases = [c for c in CASES if c in args.cases]
@@ -388,17 +383,49 @@ def measure_core(args, tools, build):
             "mismatches": mismatches, "languages": describe_all(tools, langs), "results": results}
 
 
+def references_here():
+    """True when the reference programs can be built here: Linux with gcc, javac and taskset."""
+    return (sys.platform.startswith("linux") and shutil.which("gcc") is not None and
+            shutil.which("javac") is not None and shutil.which("taskset") is not None)
+
+
+def pinned(cmd):
+    """cmd bound to the first core on Linux: the published single-core times are compared."""
+    if sys.platform.startswith("linux") and shutil.which("taskset"):
+        return ["taskset", "-c", "0"] + cmd
+    return cmd
+
+
 def measure_game(args, tools, build):
-    """The Benchmarks Game programs in Fly at the sizes of the published results; every output
-    must have the SHA-256 of the published one."""
-    cases = json.loads((ROOT / "game" / "cases.json").read_text(encoding="utf-8"))
-    langs = ["fly"] + (["previous"] if args.previous else [])
+    """The Benchmarks Game programs in Fly at the sizes of the published results, beside the C and
+    Java programs of the Benchmarks Game when they can be built here; every output must have the
+    known SHA-256."""
+    config = json.loads((ROOT / "game" / "cases.json").read_text(encoding="utf-8"))
+    cases = config["cases"]
+    refs = references_here() and not args.no_references
+    langs = ["fly"] + (["c", "java"] if refs else [])
+    columns = {"fly": tools.describe("fly")}
+    if refs:
+        columns["c"] = ("C gcc", first_line(["gcc", "--version"]), "the published make line, -O3 -march=ivybridge")
+        columns["java"] = ("Java", first_line([tools.java, "-version"]), "javac; java with default options (HotSpot)")
     commands = {}
     for case in cases:
-        for lang in langs:
-            print(f"build game {case} {lang}", flush=True)
-            cmd, _ = tools.build(lang, case, build / case / lang, ROOT / "game" / case)
-            commands[(case, lang)] = cmd + cases[case].get("args", [])
+        src = ROOT / "game" / case
+        out = build / case
+        print(f"build game {case}", flush=True)
+        cmd, _ = tools.build("fly", case, out / "fly", src)
+        commands[(case, "fly")] = cmd + cases[case].get("args", [])
+        if refs:
+            ref = cases[case]["ref"]
+            (out / "c").mkdir(parents=True, exist_ok=True)
+            exe = out / "c" / case
+            flags = [f.replace("{include}", str(ROOT / "game" / "include")) for f in ref["c"]["flags"]]
+            check(["gcc"] + flags + [str(src / "ref" / f"{case}.c"), "-o", str(exe)] + ref["c"]["libs"])
+            commands[(case, "c")] = [str(exe)] + cases[case].get("args", ["0"])
+            (out / "java").mkdir(parents=True, exist_ok=True)
+            cls = ref["java"]["class"]
+            check([tools.javac, "-encoding", "UTF-8", "-d", str(out / "java"), str(src / "ref" / f"{cls}.java")])
+            commands[(case, "java")] = [tools.java, "-cp", str(out / "java"), cls] + cases[case].get("args", ["0"])
     # The input of a program that reads one: the output of fasta, made once by the measured fly.
     inputs = {}
     for case, spec in cases.items():
@@ -415,8 +442,8 @@ def measure_game(args, tools, build):
         for run in range(args.game_runs):
             for case, spec in cases.items():
                 for lang in langs:
-                    seconds, peak, digest, code = run_once(commands[(case, lang)], build, inputs.get(case), True,
-                                                             spec.get("text", False))
+                    seconds, peak, digest, code = run_once(pinned(commands[(case, lang)]), build, inputs.get(case),
+                                                           True, spec.get("text", False))
                     print(f"round {rnd + 1} run {run + 1} {case} {lang}: {seconds:.3f} s", flush=True)
                     if code != 0:
                         sys.exit(f"error: {case} in {lang} exited with {code}")
@@ -427,33 +454,55 @@ def measure_game(args, tools, build):
     results = {}
     worst = 0.0
     for case, spec in cases.items():
-        results[case] = {"title": spec["title"], "size": spec["size"]}
+        results[case] = {"title": spec["title"], "size": spec["size"], "ref": spec["ref"]}
         for lang in langs:
             results[case][lang] = summary(samples[(case, lang)], args.game_rounds)
             worst = max(worst, results[case][lang]["spread_percent"])
     return {"runs": args.game_runs, "rounds": args.game_rounds, "worst_spread_percent": worst,
-            "languages": describe_all(tools, langs), "results": results}
+            "pinned": sys.platform.startswith("linux"), "published": config["published"],
+            "languages": {k: {"title": v[0], "version": v[1], "options": v[2]} for k, v in columns.items()},
+            "results": results}
+
+
+def harness_times(out, name):
+    """The time of each iteration a harness of Are We Fast Yet printed, in seconds."""
+    return [int(t) / 1e6 for t in re.findall(name + r": iterations=1 runtime: (\d+)\s*us", out)]
 
 
 def measure_awfy(args, tools, build):
-    """The benchmarks of Are We Fast Yet in Fly, run by their harness: each prints the time of each
-    iteration, and fails when its result is not the published one."""
+    """The benchmarks of Are We Fast Yet in Fly, run by their harness, beside their Java version run
+    by its own harness when it can be built here. Each harness prints the time of each iteration and
+    fails when the result is not the published one. Java is measured after it has warmed up: the
+    median of the second half of its iterations."""
     config = json.loads((ROOT / "awfy" / "cases.json").read_text(encoding="utf-8"))
-    iterations = str(config["iterations"])
-    langs = ["fly"] + (["previous"] if args.previous else [])
-    exes = {}
-    for lang in langs:
-        print(f"build awfy {lang}", flush=True)
-        cmd, _ = tools.build(lang, "awfy", build / lang, ROOT / "awfy")
-        exes[lang] = cmd
+    java_here = shutil.which(tools.javac) is not None and not args.no_references
+    langs = ["fly"] + (["java"] if java_here else [])
+    columns = {"fly": tools.describe("fly")}
+    commands = {}
+    print("build awfy fly", flush=True)
+    cmd, _ = tools.build("fly", "awfy", build / "fly", ROOT / "awfy")
+    commands["fly"] = cmd
+    if java_here:
+        print("build awfy java", flush=True)
+        sources = [str(p) for p in sorted((ROOT / "awfy" / "java" / "src").rglob("*.java"))]
+        (build / "java").mkdir(parents=True, exist_ok=True)
+        check([tools.javac, "-encoding", "UTF-8", "-nowarn", "-d", str(build / "java")] + sources)
+        commands["java"] = [tools.java, "-cp", str(build / "java"), "Harness"]
+        columns["java"] = ("Java", first_line([tools.java, "-version"]),
+                           f"the Java harness of Are We Fast Yet, {config['java_iterations']} iterations, "
+                           "the second half counted (after warmup)")
+    iterations = {"fly": config["iterations"], "java": config["java_iterations"]}
     samples = {(name, lang): [] for name in config["benchmarks"] for lang in langs}
     for rnd in range(args.awfy_rounds):
         for name, inner in config["benchmarks"].items():
             for lang in langs:
-                seconds, peak, out, code = run_once(exes[lang] + [name, iterations, str(inner)], build)
-                times = [int(t) / 1e6 for t in re.findall(r"runtime: (\d+)us", out)]
-                if code != 0 or len(times) != config["iterations"]:
+                n = iterations[lang]
+                seconds, peak, out, code = run_once(commands[lang] + [name, str(n), str(inner)], build)
+                times = harness_times(out, name)
+                if code != 0 or len(times) != n:
                     sys.exit(f"error: {name} in {lang} failed (exit {code}):\n{out}")
+                if lang == "java":
+                    times = times[n // 2:]
                 print(f"round {rnd + 1} {name} {lang}: median {statistics.median(times) * 1000:.1f} ms", flush=True)
                 samples[(name, lang)].append((rnd, times, peak))
 
@@ -476,8 +525,11 @@ def measure_awfy(args, tools, build):
                 "peak_bytes": int(statistics.median(peaks)) if peaks else None,
                 "samples": [round(x, 6) for x in every],
             }
+    published = json.loads((ROOT / "awfy" / "published.json").read_text(encoding="utf-8"))
     return {"iterations": config["iterations"], "rounds": args.awfy_rounds, "worst_spread_percent": worst,
-            "languages": describe_all(tools, langs), "results": results}
+            "published": published,
+            "languages": {k: {"title": v[0], "version": v[1], "options": v[2]} for k, v in columns.items()},
+            "results": results}
 
 
 # ── The table ─────────────────────────────────────────────────────────────────────────────────
@@ -558,57 +610,97 @@ def core_table(data, margin):
     return lines
 
 
+def geomean(values):
+    values = [v for v in values if v]
+    if not values:
+        return None
+    product = 1.0
+    for v in values:
+        product *= v
+    return product ** (1.0 / len(values))
+
+
 def game_table(data, margin):
     langs = list(data["languages"])
-    titles = [data["languages"][lang]["title"] for lang in langs]
-    lines = ["### The Benchmarks Game, Fly only", "",
-             "The programs of [The Computer Language Benchmarks Game]"
-             "(https://benchmarksgame-team.pages.debian.net/benchmarksgame/) at the sizes of its published "
-             "results, one thread; every output has a known SHA-256, checked against the published results. "
-             "The published times come from another machine.", "",
-             machine_line(data), rounds_line(data, margin), "",
-             "| Program | Size | " + " | ".join(f"{t} time" for t in titles) + " | " +
-             " | ".join(f"{t} memory" for t in titles) + " |",
-             "|---|---:|" + "---:|" * (2 * len(langs))]
+    refs = "c" in langs
+    pub = data["published"]
+    lines = ["### The Benchmarks Game", "",
+             "The programs of [The Computer Language Benchmarks Game](" + pub["site"] + ") at the sizes of its "
+             "published results: Fly beside the C and Java programs of the Benchmarks Game that ran fastest there "
+             "on one core, every output checked by its SHA-256." +
+             (" Every program is bound to one core (`taskset`)." if data.get("pinned") else ""), "",
+             machine_line(data), rounds_line(data, margin), ""]
+    head = "| Program | Size | Fly |" + (" C gcc | Java | Fly ÷ C | Fly ÷ Java |" if refs else "") + " Fly memory |"
+    lines += [head, "|---|---:|" + "---:|" * (5 if refs else 2)]
     for res in data["results"].values():
-        times = []
-        for lang in langs:
-            s = res[lang]["seconds"]
-            if lang != "fly" and "fly" in res:
-                times.append(f"{s:.2f} s ({s / res['fly']['seconds']:.2f}×)")
-            else:
-                times.append(f"{s:.2f} s")
-        memory = [mb(res[lang]["peak_bytes"]) for lang in langs]
-        lines.append(f"| {res['title']} | {res['size']} | " + " | ".join(times + memory) + " |")
+        fly = res["fly"]["seconds"]
+        row = f"| {res['title']} | {res['size']} | {fly:.2f} s |"
+        if refs:
+            c = res["c"]["seconds"]
+            j = res["java"]["seconds"]
+            row += f" {c:.2f} s | {j:.2f} s | {fly / c:.2f} | {fly / j:.2f} |"
+        row += f" {mb(res['fly']['peak_bytes'])} |"
+        lines.append(row)
     lines.append("")
+    if refs:
+        # The published C programs measure the machine: the same program, there and here.
+        factors = []
+        lines += ["**Against the published results.** The Benchmarks Game measures on " + pub["machine"] +
+                  ". The C program of each row ran there and here: published CPU time ÷ time here is how much "
+                  "slower that machine is, and Fly's time times that factor is an estimate of Fly there. "
+                  "Programs that use several cores there are compared by their CPU time.", "",
+                  "| Program | C published | C here | Machine factor | Fly here | Fly estimated there | "
+                  "Java published | Fly there ÷ C there | Fly there ÷ Java there |",
+                  "|---|---|---:|---:|---:|---:|---|---:|---:|"]
+        for res in data["results"].values():
+            rc = res["ref"]["c"]
+            rj = res["ref"]["java"]
+            factor = rc["cpu"] / res["c"]["seconds"]
+            factors.append(factor)
+            fly_there = res["fly"]["seconds"] * factor
+            lines.append(f"| {res['title']} | {rc['program']}: {rc['secs']:.2f} s (CPU {rc['cpu']:.2f} s) | "
+                         f"{res['c']['seconds']:.2f} s | {factor:.2f} | {res['fly']['seconds']:.2f} s | "
+                         f"{fly_there:.2f} s | {rj['program']}: {rj['secs']:.2f} s (CPU {rj['cpu']:.2f} s) | "
+                         f"{fly_there / rc['cpu']:.2f} | {fly_there / rj['cpu']:.2f} |")
+        lines += ["", f"Geometric mean of the machine factors: {geomean(factors):.2f}. Published results read on "
+                  f"{pub['read']}.", ""]
     lines += languages_table(data["languages"])
     return lines
 
 
 def awfy_table(data, margin):
     langs = list(data["languages"])
-    titles = [data["languages"][lang]["title"] for lang in langs]
-    lines = ["### Are We Fast Yet, Fly only", "",
-             "The benchmarks of [Are We Fast Yet](https://github.com/smarr/are-we-fast-yet) run by their "
-             "harness, at the sizes of its configuration: the median time of one iteration (the harness times "
-             "each, and checks its result). The published results come from other machines.", "",
+    java = "java" in langs
+    pub = data["published"]
+    lines = ["### Are We Fast Yet", "",
+             "The benchmarks of [Are We Fast Yet](https://github.com/smarr/are-we-fast-yet), each run by its "
+             "harness at the sizes of its configuration: the median time of one iteration, the result checked "
+             "by the harness." + (" Fly beside the Java version, measured after warmup as the published results "
+                                  "are." if java else ""), "",
              machine_line(data),
-             f"Median of {data['rounds']} runs of {data['iterations']} iterations; the medians of two runs differ "
-             f"by {data['worst_spread_percent']:.1f}% at most (margin {margin}%). Memory: median.", "",
-             "| Benchmark | Inner iterations | " + " | ".join(f"{t} per iteration" for t in titles) + " | " +
-             " | ".join(f"{t} memory" for t in titles) + " |",
-             "|---|---:|" + "---:|" * (2 * len(langs))]
+             f"Median of {data['rounds']} runs; the medians of two runs differ by {data['worst_spread_percent']:.1f}% "
+             f"at most (margin {margin}%). Memory: median.", ""]
+    head = "| Benchmark | Inner iterations | Fly per iteration |" + (" Java per iteration | Fly ÷ Java |" if java
+                                                                    else "")
+    head += " Crystal ÷ Java (published) | Node.js ÷ Java (published) | Fly memory |"
+    lines += [head, "|---|---:|---:|" + ("---:|---:|" if java else "") + "---:|---:|---:|"]
+    ratios = []
     for name, res in data["results"].items():
-        times = []
-        for lang in langs:
-            ms = res[lang]["seconds"] * 1000
-            if lang != "fly" and "fly" in res:
-                times.append(f"{ms:.1f} ms ({res[lang]['seconds'] / res['fly']['seconds']:.2f}×)")
-            else:
-                times.append(f"{ms:.1f} ms")
-        memory = [mb(res[lang]["peak_bytes"]) for lang in langs]
-        lines.append(f"| {name} | {res['inner']} | " + " | ".join(times + memory) + " |")
+        fly = res["fly"]["seconds"]
+        row = f"| {name} | {res['inner']} | {fly * 1000:.1f} ms |"
+        if java:
+            j = res["java"]["seconds"]
+            ratios.append(fly / j)
+            row += f" {j * 1000:.1f} ms | {fly / j:.2f} |"
+        p = pub["benchmarks"][name]
+        row += f" {p['Crystal']:.2f} | {p['Node.js']:.2f} | {mb(res['fly']['peak_bytes'])} |"
+        lines.append(row)
     lines.append("")
+    if java:
+        g = pub["geomean"]
+        lines += [f"**Against the published results.** Geometric mean over Java (Java = 1.00): Fly "
+                  f"{geomean(ratios):.2f} here; published in 2016 ({pub['source']}, Java 1.8 at peak "
+                  f"performance): " + ", ".join(f"{k} {v:.2f}" for k, v in g.items()) + ".", ""]
     lines += languages_table(data["languages"])
     return lines
 
@@ -649,9 +741,7 @@ def merge(folder, version):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--fly", help="the fly to measure")
-    parser.add_argument("--previous", help="the fly of the release before")
     parser.add_argument("--fly-label", help="the column title of --fly (default: its version)")
-    parser.add_argument("--previous-label", help="the column title of --previous (default: its version)")
     parser.add_argument("--cxx", help="the C++ compiler (default: g++, clang++ on macOS, cl on Windows)")
     parser.add_argument("--java", default="java")
     parser.add_argument("--javac", default="javac")
@@ -665,6 +755,8 @@ def main():
                         help="core: four programs in every language; game: the Benchmarks Game in Fly; "
                              "awfy: Are We Fast Yet in Fly")
     parser.add_argument("--awfy-rounds", type=int, default=2, help="runs of the awfy harness (default 2)")
+    parser.add_argument("--no-references", action="store_true",
+                        help="game and awfy: measure Fly alone, without the C and Java programs")
     parser.add_argument("--game-runs", type=int, default=2, help="runs per round of the game suite (default 2)")
     parser.add_argument("--game-rounds", type=int, default=2, help="rounds of the game suite (default 2)")
     parser.add_argument("--runs", type=int, default=5, help="runs per round (default 5)")

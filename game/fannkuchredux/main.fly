@@ -1,0 +1,75 @@
+import fly.data.List
+import fly.os.env
+import fly.os.io
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// fannkuch-redux — the Benchmarks Game program: for every permutation of 1..N, how many times its first
+// items are reversed until 1 comes first; the largest count and a checksum.
+// ─────────────────────────────────────────────────────────────────────────────
+
+void main() {
+    List<string> args = env.argsGet()
+    int n = str.toInt(args.get(1))
+    delete args
+    int[n] perm
+    int[n] perm1
+    int[n] count
+    for int i = 0; i < n; i++ {
+        perm1[i] = i
+    }
+    int maxFlips = 0
+    int checksum = 0
+    int permCount = 0
+    int r = n
+    while true {
+        while r != 1 {
+            count[r - 1] = r
+            r--
+        }
+        for int i = 0; i < n; i++ {
+            perm[i] = perm1[i]
+        }
+        int flips = 0
+        int k = perm[0]
+        while k != 0 {
+            int lo = 0
+            int hi = k
+            while lo < hi {
+                int t = perm[lo]
+                perm[lo] = perm[hi]
+                perm[hi] = t
+                lo++
+                hi--
+            }
+            flips++
+            k = perm[0]
+        }
+        if flips > maxFlips {
+            maxFlips = flips
+        }
+        if permCount % 2 == 0 {
+            checksum = checksum + flips
+        } else {
+            checksum = checksum - flips
+        }
+        while true {
+            if r == n {
+                io.printLn("{checksum}")
+                io.printLn("Pfannkuchen({n}) = {maxFlips}")
+                return
+            }
+            int perm0 = perm1[0]
+            for int i = 0; i < r; i++ {
+                perm1[i] = perm1[i + 1]
+            }
+            perm1[r] = perm0
+            count[r] = count[r] - 1
+            if count[r] > 0 {
+                break
+            }
+            r++
+        }
+        permCount++
+    }
+}

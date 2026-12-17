@@ -1,0 +1,65 @@
+import fly.data.List
+import fly.mem
+import fly.os.env
+import fly.os.io
+import fly.os.io.Buf
+import fly.os.io.Writer
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// mandelbrot — the Benchmarks Game program: the Mandelbrot set on an N x N bitmap, written as a PBM file
+// to standard output.
+// ─────────────────────────────────────────────────────────────────────────────
+
+void main() {
+    List<string> args = env.argsGet()
+    int n = str.toInt(args.get(1))
+    delete args
+    Writer out = io.stdout()
+    io.writeString(out, "P4\n{n} {n}\n")
+    int rowBytes = (n + 7) / 8
+    Buf row = new Buf()
+    row.ptr = mem.alloc(rowBytes)
+    row.cap = (ulong)rowBytes
+    row.size = (ulong)rowBytes
+    for int y = 0; y < n; y++ {
+        double ci = 2.0 * (double)y / (double)n - 1.0
+        int acc = 0
+        int bits = 0
+        int at = 0
+        for int x = 0; x < n; x++ {
+            double cr = 2.0 * (double)x / (double)n - 1.5
+            double zr = 0.0
+            double zi = 0.0
+            double tr = 0.0
+            double ti = 0.0
+            for int i = 0; i < 50 && tr + ti <= 4.0; i++ {
+                zi = 2.0 * zr * zi + ci
+                zr = tr - ti + cr
+                tr = zr * zr
+                ti = zi * zi
+            }
+            acc = acc << 1
+            if tr + ti <= 4.0 {
+                acc = acc | 1
+            }
+            bits++
+            if bits == 8 {
+                mem.writeByte(row.ptr, at, (byte)acc)
+                at++
+                acc = 0
+                bits = 0
+            } elsif x == n - 1 {
+                acc = acc << (8 - n % 8)
+                mem.writeByte(row.ptr, at, (byte)acc)
+                at++
+                acc = 0
+                bits = 0
+            }
+        }
+        out.write(row, row.size)
+    }
+    out.flush()
+    mem.free(row.ptr, rowBytes)
+    delete out
+}

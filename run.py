@@ -17,6 +17,7 @@ Windows.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -38,22 +39,48 @@ EXE = ".exe" if os.name == "nt" else ""
 
 # ── Measuring one process ─────────────────────────────────────────────────────────────────────
 
-def run_once(cmd, cwd):
-    """Runs cmd; returns (seconds, peak memory in bytes or None, stdout, exit code)."""
-    if os.name == "nt":
-        return run_once_windows(cmd, cwd)
-    start = time.perf_counter()
-    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE)
-    out = proc.stdout.read()
-    _, status, usage = os.wait4(proc.pid, 0)
-    seconds = time.perf_counter() - start
-    proc.returncode = os.waitstatus_to_exitcode(status)
+class Output:
+    """What a process prints: kept as text, or only its SHA-256 when it is large."""
+
+    def __init__(self, digest):
+        self.hash = hashlib.sha256() if digest else None
+        self.parts = []
+
+    def read(self, stream):
+        while True:
+            chunk = stream.read(1 << 20)
+            if not chunk:
+                break
+            if self.hash:
+                self.hash.update(chunk)
+            else:
+                self.parts.append(chunk)
+
+    def value(self):
+        if self.hash:
+            return self.hash.hexdigest()
+        return b"".join(self.parts).decode("utf-8", "replace")
+
+
+def run_once(cmd, cwd, stdin=None, digest=False):
+    """Runs cmd, its standard input from the file stdin; returns (seconds, peak memory in bytes
+    or None, stdout or its SHA-256 when digest, exit code)."""
+    with open(stdin, "rb") if stdin else open(os.devnull, "rb") as source:
+        if os.name == "nt":
+            return run_once_windows(cmd, cwd, source, digest)
+        out = Output(digest)
+        start = time.perf_counter()
+        proc = subprocess.Popen(cmd, cwd=cwd, stdin=source, stdout=subprocess.PIPE)
+        out.read(proc.stdout)
+        _, status, usage = os.wait4(proc.pid, 0)
+        seconds = time.perf_counter() - start
+        proc.returncode = os.waitstatus_to_exitcode(status)
     # ru_maxrss is in kilobytes on Linux, in bytes on macOS.
     peak = usage.ru_maxrss if sys.platform == "darwin" else usage.ru_maxrss * 1024
-    return seconds, peak, out.decode("utf-8", "replace"), proc.returncode
+    return seconds, peak, out.value(), proc.returncode
 
 
-def run_once_windows(cmd, cwd):
+def run_once_windows(cmd, cwd, source, digest):
     import ctypes
     from ctypes import wintypes
 
@@ -65,9 +92,11 @@ def run_once_windows(cmd, cwd):
                     ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
                     ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t)]
 
+    out = Output(digest)
     start = time.perf_counter()
-    proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE)
-    out, _ = proc.communicate()
+    proc = subprocess.Popen(cmd, cwd=cwd, stdin=source, stdout=subprocess.PIPE)
+    out.read(proc.stdout)
+    proc.wait()
     seconds = time.perf_counter() - start
     counters = Counters()
     counters.cb = ctypes.sizeof(Counters)
@@ -76,7 +105,7 @@ def run_once_windows(cmd, cwd):
     peak = None
     if get_info(int(proc._handle), ctypes.byref(counters), counters.cb):
         peak = counters.PeakWorkingSetSize
-    return seconds, peak, out.decode("utf-8", "replace"), proc.returncode
+    return seconds, peak, out.value(), proc.returncode
 
 
 # ── Toolchains ────────────────────────────────────────────────────────────────────────────────
@@ -146,9 +175,10 @@ class Toolchains:
             return "Java", first_line([self.java, "-version"]), "javac; java with default options"
         return "Python", first_line([self.python, "--version"]), "CPython, default options"
 
-    def build(self, lang, case, out):
-        """Builds one program into out; returns the command that runs it and the executable."""
-        src = ROOT / case
+    def build(self, lang, case, out, src=None):
+        """Builds the program of case (in src, by default the folder of the case) into out;
+        returns the command that runs it and the executable."""
+        src = src or ROOT / case
         out.mkdir(parents=True, exist_ok=True)
         if lang in ("fly", "previous"):
             fly = self.fly if lang == "fly" else self.previous
@@ -236,17 +266,67 @@ def system_info():
 
 def measure(args):
     tools = Toolchains(args)
+    if not args.fly:
+        sys.exit("error: --fly names the fly to measure")
+    build = Path(args.build).resolve()
+    data = {"machine": system_info(), "margin_percent": args.margin}
+    failed = False
+    worst = 0.0
+    if "core" in args.suites:
+        data["core"] = measure_core(args, tools, build / "core")
+        failed = failed or bool(data["core"]["mismatches"])
+        worst = max(worst, data["core"]["worst_spread_percent"])
+    if "game" in args.suites:
+        data["game"] = measure_game(args, tools, build / "game")
+        worst = max(worst, data["game"]["worst_spread_percent"])
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    name = data["machine"]["system"]
+    (out / f"{name}.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    (out / f"{name}.md").write_text(table(data), encoding="utf-8")
+    print(table(data))
+    if failed:
+        sys.exit(1)
+    if worst > args.margin:
+        print(f"note: two rounds differ by up to {worst:.1f}%, more than the margin of {args.margin}%")
+        if args.check:
+            sys.exit(3)
+
+
+def summary(got, rounds):
+    """The measure of one program in one language from its runs: (round, seconds, peak)."""
+    times = [s for _, s, _ in got]
+    peaks = [p for _, _, p in got if p is not None]
+    # A shared machine can only add time to a run, never take it away: the shortest run of a
+    # round is the measure, and the shortest runs of two rounds are compared.
+    best = [min(s for r, s, _ in got if r == rnd) for rnd in range(rounds)]
+    spread = (max(best) - min(best)) / min(best) * 100 if len(best) > 1 else 0.0
+    return {
+        "seconds": min(times),
+        "median": statistics.median(times),
+        "max": max(times),
+        "rounds": best,
+        "spread_percent": spread,
+        "peak_bytes": int(statistics.median(peaks)) if peaks else None,
+        "samples": [round(s, 4) for s in times],
+    }
+
+
+def describe_all(tools, langs):
+    columns = {lang: tools.describe(lang) for lang in langs}
+    return {lang: {"title": columns[lang][0], "version": columns[lang][1], "options": columns[lang][2]}
+            for lang in langs}
+
+
+def measure_core(args, tools, build):
+    """The four programs in every language; every language must print the same line."""
     langs = [lang for lang in LANGUAGES if lang in args.languages]
     if "previous" in langs and not args.previous:
         langs.remove("previous")
     if "swift" in langs and sys.platform != "darwin":
         langs.remove("swift")           # Swift is measured on macOS only
-    if "fly" in langs and not args.fly:
-        sys.exit("error: --fly names the fly to measure")
     cases = [c for c in CASES if c in args.cases]
-    build = Path(args.build).resolve()
 
-    columns = {lang: tools.describe(lang) for lang in langs}
     commands = {}
     sizes = {}
     for case in cases:
@@ -277,54 +357,63 @@ def measure(args):
             mismatches.append(case)
             print(f"error: {case} prints different lines: {outputs[case]}", file=sys.stderr)
 
-    # A shared machine can only add time to a run, never take it away: the shortest run of a
-    # round is the measure, and the shortest runs of two rounds are compared.
     results = {}
     worst = 0.0
     for case in cases:
         results[case] = {}
         for lang in langs:
-            got = samples[(case, lang)]
-            times = [s for _, s, _ in got]
-            peaks = [p for _, _, p in got if p is not None]
-            rounds = [min(s for r, s, _ in got if r == rnd) for rnd in range(args.rounds)]
-            spread = (max(rounds) - min(rounds)) / min(rounds) * 100 if len(rounds) > 1 else 0.0
-            worst = max(worst, spread)
-            results[case][lang] = {
-                "seconds": min(times),
-                "median": statistics.median(times),
-                "max": max(times),
-                "rounds": rounds,
-                "spread_percent": spread,
-                "peak_bytes": int(statistics.median(peaks)) if peaks else None,
-                "size_bytes": sizes[(case, lang)],
-                "samples": [round(s, 4) for s in times],
-            }
+            results[case][lang] = summary(samples[(case, lang)], args.rounds)
+            results[case][lang]["size_bytes"] = sizes[(case, lang)]
+            worst = max(worst, results[case][lang]["spread_percent"])
         results[case]["line"] = sorted(set().union(*outputs[case].values()))[0]
+    return {"runs": args.runs, "rounds": args.rounds, "worst_spread_percent": worst,
+            "mismatches": mismatches, "languages": describe_all(tools, langs), "results": results}
 
-    data = {
-        "machine": system_info(),
-        "runs": args.runs,
-        "rounds": args.rounds,
-        "margin_percent": args.margin,
-        "worst_spread_percent": worst,
-        "mismatches": mismatches,
-        "languages": {lang: {"title": columns[lang][0], "version": columns[lang][1],
-                             "options": columns[lang][2]} for lang in langs},
-        "results": results,
-    }
-    out = Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-    name = data["machine"]["system"]
-    (out / f"{name}.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-    (out / f"{name}.md").write_text(table(data), encoding="utf-8")
-    print(table(data))
-    if mismatches:
-        sys.exit(1)
-    if worst > args.margin:
-        print(f"note: two rounds differ by up to {worst:.1f}%, more than the margin of {args.margin}%")
-        if args.check:
-            sys.exit(3)
+
+def measure_game(args, tools, build):
+    """The Benchmarks Game programs in Fly at the sizes of the published results; every output
+    must have the SHA-256 of the published one."""
+    cases = json.loads((ROOT / "game" / "cases.json").read_text(encoding="utf-8"))
+    langs = ["fly"] + (["previous"] if args.previous else [])
+    commands = {}
+    for case in cases:
+        for lang in langs:
+            print(f"build game {case} {lang}", flush=True)
+            cmd, _ = tools.build(lang, case, build / case / lang, ROOT / "game" / case)
+            commands[(case, lang)] = cmd + cases[case].get("args", [])
+    # The input of a program that reads one: the output of fasta, made once by the measured fly.
+    inputs = {}
+    for case, spec in cases.items():
+        if "stdin" in spec:
+            maker, size = spec["stdin"]
+            path = build / f"{maker}-{size}.txt"
+            if not path.exists():
+                with open(path, "wb") as f:
+                    subprocess.run(commands[(maker, "fly")][:-1] + [size], stdout=f, check=True)
+            inputs[case] = path
+
+    samples = {(case, lang): [] for case in cases for lang in langs}
+    for rnd in range(args.game_rounds):
+        for run in range(args.game_runs):
+            for case, spec in cases.items():
+                for lang in langs:
+                    seconds, peak, digest, code = run_once(commands[(case, lang)], build, inputs.get(case), True)
+                    print(f"round {rnd + 1} run {run + 1} {case} {lang}: {seconds:.3f} s", flush=True)
+                    if code != 0:
+                        sys.exit(f"error: {case} in {lang} exited with {code}")
+                    if digest != spec["sha256"]:
+                        sys.exit(f"error: the output of {case} in {lang} is not the published one ({digest})")
+                    samples[(case, lang)].append((rnd, seconds, peak))
+
+    results = {}
+    worst = 0.0
+    for case, spec in cases.items():
+        results[case] = {"title": spec["title"], "size": spec["size"]}
+        for lang in langs:
+            results[case][lang] = summary(samples[(case, lang)], args.game_rounds)
+            worst = max(worst, results[case][lang]["spread_percent"])
+    return {"runs": args.game_runs, "rounds": args.game_rounds, "worst_spread_percent": worst,
+            "languages": describe_all(tools, langs), "results": results}
 
 
 # ── The table ─────────────────────────────────────────────────────────────────────────────────
@@ -341,14 +430,33 @@ def kb(n):
 
 
 def table(data):
-    langs = list(data["languages"])
-    titles = [data["languages"][lang]["title"] for lang in langs]
     machine = data["machine"]
     lines = [f"## {SYSTEM_TITLES.get(machine['system'], machine['system'])}", ""]
     lines.append(f"{machine['cpu']}, {machine['cores']} cores, {machine['platform']}; {machine['date']}.")
-    lines.append(f"Shortest of {data['rounds']} rounds of {data['runs']} runs; the shortest runs of two rounds differ "
-                 f"by {data['worst_spread_percent']:.1f}% at most (margin {data['margin_percent']}%). Memory: median.")
     lines.append("")
+    if "core" in data:
+        lines += core_table(data["core"], data["margin_percent"])
+    if "game" in data:
+        lines += game_table(data["game"], data["margin_percent"])
+    return "\n".join(lines)
+
+
+def rounds_line(suite, margin):
+    return (f"Shortest of {suite['rounds']} rounds of {suite['runs']} runs; the shortest runs of two rounds "
+            f"differ by {suite['worst_spread_percent']:.1f}% at most (margin {margin}%). Memory: median.")
+
+
+def languages_table(languages):
+    lines = ["| Language | Version | Options |", "|---|---|---|"]
+    for info in languages.values():
+        lines.append(f"| {info['title']} | {info['version']} | {info['options']} |")
+    return lines + [""]
+
+
+def core_table(data, margin):
+    langs = list(data["languages"])
+    titles = [data["languages"][lang]["title"] for lang in langs]
+    lines = ["### Fly against other languages", "", rounds_line(data, margin), ""]
 
     def grid(title, cell):
         rows = [f"**{title}**", "", "| Program | " + " | ".join(titles) + " |",
@@ -367,23 +475,45 @@ def table(data):
     lines += grid("Peak memory", lambda res, lang: mb(res[lang]["peak_bytes"]))
     native = [lang for lang in langs if lang in NATIVE]
     if native:
-        lines += [f"**Executable size**", "",
+        lines += ["**Executable size**", "",
                   "| Program | " + " | ".join(data["languages"][lang]["title"] for lang in native) + " |",
                   "|---|" + "---:|" * len(native)]
         for case, res in data["results"].items():
             lines.append(f"| {case} | " + " | ".join(kb(res[lang]["size_bytes"]) for lang in native) + " |")
         lines.append("")
-
-    lines += ["| Language | Version | Options |", "|---|---|---|"]
-    for lang in langs:
-        info = data["languages"][lang]
-        lines.append(f"| {info['title']} | {info['version']} | {info['options']} |")
-    lines.append("")
+    lines += languages_table(data["languages"])
     lines += ["Every program printed the same line in every language:", ""]
     for case, res in data["results"].items():
         lines.append(f"- `{res['line']}`")
     lines.append("")
-    return "\n".join(lines)
+    return lines
+
+
+def game_table(data, margin):
+    langs = list(data["languages"])
+    titles = [data["languages"][lang]["title"] for lang in langs]
+    lines = ["### The Benchmarks Game, Fly only", "",
+             "The programs of [The Computer Language Benchmarks Game]"
+             "(https://benchmarksgame-team.pages.debian.net/benchmarksgame/) at the sizes of its published "
+             "results, one thread; every output has a known SHA-256, checked against the published results. "
+             "The published times come from another machine.",
+             rounds_line(data, margin), "",
+             "| Program | Size | " + " | ".join(f"{t} time" for t in titles) + " | " +
+             " | ".join(f"{t} memory" for t in titles) + " |",
+             "|---|---:|" + "---:|" * (2 * len(langs))]
+    for res in data["results"].values():
+        times = []
+        for lang in langs:
+            s = res[lang]["seconds"]
+            if lang != "fly" and "fly" in res:
+                times.append(f"{s:.2f} s ({s / res['fly']['seconds']:.2f}×)")
+            else:
+                times.append(f"{s:.2f} s")
+        memory = [mb(res[lang]["peak_bytes"]) for lang in langs]
+        lines.append(f"| {res['title']} | {res['size']} | " + " | ".join(times + memory) + " |")
+    lines.append("")
+    lines += languages_table(data["languages"])
+    return lines
 
 
 def merge(folder, version):
@@ -396,9 +526,10 @@ def merge(folder, version):
     if not parts:
         sys.exit(f"error: no table in {folder}")
     head = [f"# Fly {version} benchmarks", "",
-            "The same four programs in Fly, the release before it, C++, Java and Python, on the GitHub "
-            "runners of each system. The runners are shared machines: compare the columns of one table, "
-            "not tables of different releases. Sources and method: "
+            "Fly against the release before it and other languages on four programs of its own, and the "
+            "programs of the Benchmarks Game in Fly, on the GitHub runners of each system. The runners are "
+            "shared machines: compare the columns of one table, not tables of different releases. Sources "
+            "and method: "
             "[fly-lang/benchmarks](https://github.com/fly-lang/benchmarks).", ""]
     (folder / "README.md").write_text("\n".join(head) + "\n" + "\n".join(parts), encoding="utf-8")
     print(f"wrote {folder / 'README.md'}")
@@ -419,6 +550,10 @@ def main():
     parser.add_argument("--swiftc", default="swiftc")
     parser.add_argument("--languages", nargs="+", default=LANGUAGES, choices=LANGUAGES)
     parser.add_argument("--cases", nargs="+", default=CASES, choices=CASES)
+    parser.add_argument("--suites", nargs="+", default=["core", "game"], choices=["core", "game"],
+                        help="core: four programs in every language; game: the Benchmarks Game in Fly")
+    parser.add_argument("--game-runs", type=int, default=2, help="runs per round of the game suite (default 2)")
+    parser.add_argument("--game-rounds", type=int, default=2, help="rounds of the game suite (default 2)")
     parser.add_argument("--runs", type=int, default=5, help="runs per round (default 5)")
     parser.add_argument("--rounds", type=int, default=2, help="rounds (default 2)")
     parser.add_argument("--margin", type=float, default=10.0,
@@ -438,7 +573,7 @@ def main():
     if sys.platform == "darwin":
         tools["swift"] = args.swiftc
     for lang, tool in tools.items():
-        if lang in args.languages and not shutil.which(tool):
+        if "core" in args.suites and lang in args.languages and not shutil.which(tool):
             sys.exit(f"error: {tool} is not on PATH (--languages leaves {lang} out)")
     measure(args)
 

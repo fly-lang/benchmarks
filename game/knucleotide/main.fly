@@ -1,0 +1,146 @@
+import fly.data.Map
+import fly.mem
+import fly.os.io
+import fly.os.io.Buf
+import fly.os.io.Reader
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// k-nucleotide — the Benchmarks Game program: reads the output of fasta from standard input, takes the
+// sequence THREE, and counts in a hash table every piece of it of 1, 2, 3, 4, 6, 12 and 18 letters.
+// Each piece is the key of the table as a number, two bits a letter.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// code — the two bits of a letter: A 0, C 1, G 2, T 3
+int code(const byte b) {
+    if b == 97 || b == 65 {
+        return 0
+    }
+    if b == 99 || b == 67 {
+        return 1
+    }
+    if b == 103 || b == 71 {
+        return 2
+    }
+    return 3
+}
+
+// count — a table of the pieces of k letters of seq (len codes), by their number
+Map<long, int> count(const pointer seq, const int len, const int k) {
+    Map<long, int> table = new Map<long, int>()
+    long mask = ((long)1 << (2 * k)) - 1
+    long key = 0
+    for int i = 0; i < len; i++ {
+        key = ((key << 2) | (long)mem.readByte(seq, i)) & mask
+        if i >= k - 1 {
+            bool found = false
+            int n = 0
+            found, n = table.find(key)
+            table.put(key, n + 1)
+        }
+    }
+    return table
+}
+
+// name — the letters of a key of k letters
+string name(const long key, const int k) {
+    string res = ""
+    for int i = k - 1; i >= 0; i-- {
+        int c = (int)((key >> (2 * i)) & 3)
+        if c == 0 {
+            res += "A"
+        } elsif c == 1 {
+            res += "C"
+        } elsif c == 2 {
+            res += "G"
+        } else {
+            res += "T"
+        }
+    }
+    return res
+}
+
+// frequencies — every piece of k letters with its share in percent, the most frequent first
+void frequencies(const pointer seq, const int len, const int k) {
+    Map<long, int> table = count(seq, len, k)
+    int size = 1 << (2 * k)
+    long[size] keys
+    int[size] counts
+    int used = 0
+    for e in table {
+        keys[used] = e.key
+        counts[used] = e.value
+        used++
+    }
+    for int i = 0; i < used; i++ {
+        for int j = i + 1; j < used; j++ {
+            if counts[j] > counts[i] || (counts[j] == counts[i] && keys[j] < keys[i]) {
+                long tk = keys[i]
+                keys[i] = keys[j]
+                keys[j] = tk
+                int tc = counts[i]
+                counts[i] = counts[j]
+                counts[j] = tc
+            }
+        }
+    }
+    double total = (double)(len - k + 1)
+    for int i = 0; i < used; i++ {
+        double share = 100.0 * (double)counts[i] / total
+        io.printLn("{name(keys[i], k)} {share:.3}")
+    }
+    io.printLn("")
+    delete table
+}
+
+// occurrences — how many times the piece letters is in seq
+void occurrences(const pointer seq, const int len, const string letters, const int k) {
+    Map<long, int> table = count(seq, len, k)
+    long key = 0
+    for int i = 0; i < k; i++ {
+        key = (key << 2) | (long)code(str.byteAt(letters, i))
+    }
+    bool found = false
+    int n = 0
+    found, n = table.find(key)
+    io.printLn("{n}\t{letters}")
+    delete table
+}
+
+void main() {
+    Reader stdin = io.stdin()
+    Buf input = io.readAll(stdin)
+    delete stdin
+    // The sequence THREE starts on the line after ">THREE".
+    int at = 0
+    int size = (int)input.size
+    bool inThree = false
+    while at < size && inThree == false {
+        if mem.readByte(input.ptr, at) == 62 && mem.readByte(input.ptr, at + 1) == 84 &&
+                mem.readByte(input.ptr, at + 2) == 72 {
+            inThree = true
+        }
+        while at < size && mem.readByte(input.ptr, at) != 10 {
+            at++
+        }
+        at++
+    }
+    pointer seq = mem.alloc(size - at)
+    int len = 0
+    for int i = at; i < size; i++ {
+        byte b = mem.readByte(input.ptr, i)
+        if b != 10 {
+            mem.writeByte(seq, len, (byte)code(b))
+            len++
+        }
+    }
+    io.bufFree(input)
+    frequencies(seq, len, 1)
+    frequencies(seq, len, 2)
+    occurrences(seq, len, "GGT", 3)
+    occurrences(seq, len, "GGTA", 4)
+    occurrences(seq, len, "GGTATT", 6)
+    occurrences(seq, len, "GGTATTTTAATT", 12)
+    occurrences(seq, len, "GGTATTTTAATTTATAGT", 18)
+    mem.free(seq, size - at)
+}

@@ -1,14 +1,15 @@
 # Fly benchmarks
 
 How fast [Fly](https://flylang.org) programs are, compared with the release of Fly before them, C++, Rust, Go,
-Java and Python, and Swift on macOS. The tables are measured at each release of Fly, on Linux and Windows, and published as a
-[release of this repository](https://github.com/fly-lang/benchmarks/releases), one per version of Fly:
+Java and Python, and Swift on macOS; and how fast Fly runs the programs of the Benchmarks Game, to set beside
+the results published for other languages. The tables are measured at each release of Fly, on Linux and
+Windows, and published as a [release of this repository](https://github.com/fly-lang/benchmarks/releases), one per version of Fly:
 `v0.24.0` holds the tables of Fly 0.24.0 in its notes and, to download, the table and the measures of each
 system (`.md`, and `.json` with every run).
 
 The numbers inform: no threshold blocks a release.
 
-## The programs
+## Fly against other languages
 
 | Program | What it does |
 |---|---|
@@ -31,6 +32,29 @@ Each folder holds the same program in every language: `main.fly`, `main.cpp`, `m
   release their objects with `delete`, Rust when a `Box` goes out of scope, Swift by reference counting; Go,
   Java and Python have a garbage collector.
 
+## The Benchmarks Game, Fly only
+
+[`game/`](game) holds the programs of
+[The Computer Language Benchmarks Game](https://benchmarksgame-team.pages.debian.net/benchmarksgame/) written
+in Fly, one thread each, to compare with the times published there for other languages. Each runs at the
+size of the published results, and its output must have a known SHA-256 ([`game/cases.json`](game/cases.json)):
+that output was checked against the published results (the values of n-body, spectral-norm, fannkuch-redux,
+k-nucleotide and regex-redux at full size; mandelbrot and fasta byte for byte against a reference at small
+sizes).
+
+| Program | Size | What it measures |
+|---|---:|---|
+| [`nbody`](game/nbody) | 50 000 000 | floating point: the orbits of the Jovian planets |
+| [`spectralnorm`](game/spectralnorm) | 5 500 | floating point in nested loops |
+| [`fannkuchredux`](game/fannkuchredux) | 12 | integers and arrays: permutations |
+| [`mandelbrot`](game/mandelbrot) | 16 000 | floating point and bits, a 32 MB bitmap written out |
+| [`fasta`](game/fasta) | 25 000 000 | a generator and 254 MB of text written out |
+| [`knucleotide`](game/knucleotide) | fasta 25 000 000 | a hash table: the pieces of a DNA sequence read from standard input |
+| [`regexredux`](game/regexredux) | fasta 5 000 000 | `fly.regex`: matches and replacements on 50 MB |
+
+`pidigits` needs integers of any size and `reverse-complement` is left for later. The times published by
+the Benchmarks Game come from its own machine: they are a guide, not a measure taken beside Fly's.
+
 ## How it is measured
 
 | Language | Built and run with |
@@ -43,7 +67,8 @@ Each folder holds the same program in every language: `main.fly`, `main.cpp`, `m
 | Java | `javac`, then `java` with its default options (Temurin 21) |
 | Python | CPython 3.13 |
 
-[`run.py`](run.py) builds every program once, then runs them 2 rounds of 5 times, the languages in turn so
+[`run.py`](run.py) builds every program once, then runs them 2 rounds of 5 times (the Benchmarks Game:
+2 rounds of 2), the languages in turn so
 that a slow moment of the machine falls on all of them. A table gives:
 
 - the **shortest time** of the whole process, start of the JVM or of the interpreter included, and how many
@@ -73,7 +98,8 @@ On a machine of your own, with Python 3, Fly and the compilers of the other lang
 python3 run.py --fly ~/.flylang/versions/0.24.0/bin/fly --previous ~/.flylang/versions/0.23.0/bin/fly
 ```
 
-The tables go to `measured/`. `--languages` and `--cases` take a part, `--runs` and `--rounds` change
+The tables go to `measured/`. `--suites core` or `--suites game` measures one part, `--languages` and
+`--cases` take a part of the first, `--runs` and `--rounds` change
 the count, `--check` exits with 3 when the rounds differ more than `--margin`.
 
 ## License

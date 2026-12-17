@@ -1,0 +1,60 @@
+import fly.data.List
+import fly.os.io
+import fly.os.io.Buf
+import fly.os.io.Reader
+import fly.regex.Match
+import fly.regex.Regex
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// regex-redux — the Benchmarks Game program: reads the output of fasta from standard input, drops the
+// headers and the line feeds, counts the matches of nine patterns, then replaces the IUB codes with five
+// patterns in turn; prints the counts and the three lengths.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// replaced — text with every match of pattern replaced by to
+string replaced(const string text, const string pattern, const string to) {
+    Regex r = new Regex(pattern)
+    string res = r.replace(text, to)
+    delete r
+    return res
+}
+
+void main() {
+    Reader stdin = io.stdin()
+    Buf input = io.readAll(stdin)
+    delete stdin
+    string text = str.fromBytes(input.ptr, (int)input.size)
+    io.bufFree(input)
+    int inputLen = str.len(text)
+    string seq = replaced(text, ">.*\n|\n", "")
+    int seqLen = str.len(seq)
+    string[] variants = {
+        "agggtaaa|tttaccct",
+        "[cgt]gggtaaa|tttaccc[acg]",
+        "a[act]ggtaaa|tttacc[agt]t",
+        "ag[act]gtaaa|tttac[agt]ct",
+        "agg[act]taaa|ttta[agt]cct",
+        "aggg[acg]aaa|ttt[cgt]ccct",
+        "agggt[cgt]aa|tt[acg]accct",
+        "agggta[cgt]a|t[acg]taccct",
+        "agggtaa[cgt]|[acg]ttaccct"
+    }
+    for v in variants {
+        Regex r = new Regex(v)
+        List<Match> all = r.findAll(seq)
+        io.printLn("{v} {all.size()}")
+        delete all
+        delete r
+    }
+    string[] patterns = {"tHa[Nt]", "aND|caN|Ha[DS]|WaS", "a[NSt]|BY", "<[^>]*>", "\\|[^|][^|]*\\|"}
+    string[] codes = {"<4>", "<3>", "<2>", "|", "-"}
+    string out = seq
+    for int i = 0; i < 5; i++ {
+        out = replaced(out, patterns[i], codes[i])
+    }
+    io.printLn("")
+    io.printLn("{inputLen}")
+    io.printLn("{seqLen}")
+    io.printLn("{str.len(out)}")
+}

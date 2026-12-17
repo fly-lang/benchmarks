@@ -1,0 +1,119 @@
+import fly.data.List
+import fly.math
+import fly.os.env
+import fly.os.io
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// n-body — the Benchmarks Game program: the orbits of the Jovian planets, advanced N steps of 0.01.
+// ─────────────────────────────────────────────────────────────────────────────
+
+public class Body {
+
+    double x
+    double y
+    double z
+    double vx
+    double vy
+    double vz
+    double mass
+
+    public Body(const double x, const double y, const double z, const double vx, const double vy,
+            const double vz, const double mass) {
+        this.x = x
+        this.y = y
+        this.z = z
+        this.vx = vx
+        this.vy = vy
+        this.vz = vz
+        this.mass = mass
+    }
+}
+
+// energy — the kinetic energy of the bodies less the potential energy of every pair
+double energy(const Body[] bodies) {
+    double e = 0.0
+    for int i = 0; i < 5; i++ {
+        Body b = bodies[i]
+        e = e + 0.5 * b.mass * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz)
+        for int j = i + 1; j < 5; j++ {
+            Body c = bodies[j]
+            double dx = b.x - c.x
+            double dy = b.y - c.y
+            double dz = b.z - c.z
+            e = e - b.mass * c.mass / math.sqrt(dx * dx + dy * dy + dz * dz)
+        }
+    }
+    return e
+}
+
+// advance — one step of dt: the velocities from every pair, then the positions
+void advance(const Body[] bodies, const double dt) {
+    for int i = 0; i < 5; i++ {
+        Body b = bodies[i]
+        for int j = i + 1; j < 5; j++ {
+            Body c = bodies[j]
+            double dx = b.x - c.x
+            double dy = b.y - c.y
+            double dz = b.z - c.z
+            double d2 = dx * dx + dy * dy + dz * dz
+            double mag = dt / (d2 * math.sqrt(d2))
+            b.vx = b.vx - dx * c.mass * mag
+            b.vy = b.vy - dy * c.mass * mag
+            b.vz = b.vz - dz * c.mass * mag
+            c.vx = c.vx + dx * b.mass * mag
+            c.vy = c.vy + dy * b.mass * mag
+            c.vz = c.vz + dz * b.mass * mag
+        }
+    }
+    for int i = 0; i < 5; i++ {
+        Body b = bodies[i]
+        b.x = b.x + dt * b.vx
+        b.y = b.y + dt * b.vy
+        b.z = b.z + dt * b.vz
+    }
+}
+
+void main() {
+    List<string> args = env.argsGet()
+    int n = str.toInt(args.get(1))
+    delete args
+    const double pi = 3.141592653589793
+    const double solarMass = 4 * pi * pi
+    const double year = 365.24
+    Body[] bodies = {
+        new Body(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, solarMass),
+        new Body(4.84143144246472090, -1.16032004402742839, -0.103622044471123109,
+                0.00166007664274403694 * year, 0.00769901118419740425 * year,
+                -0.0000690460016972063023 * year, 0.000954791938424326609 * solarMass),
+        new Body(8.34336671824457987, 4.12479856412430479, -0.403523417114321381,
+                -0.00276742510726862411 * year, 0.00499852801234917238 * year,
+                0.0000230417297573763929 * year, 0.000285885980666130812 * solarMass),
+        new Body(12.8943695621391310, -15.1111514016986312, -0.223307578892655734,
+                0.00296460137564761618 * year, 0.00237847173959480950 * year,
+                -0.0000296589568540237556 * year, 0.0000436624404335156298 * solarMass),
+        new Body(15.3796971148509165, -25.9193146099879641, 0.179258772950371181,
+                0.00268067772490389322 * year, 0.00162824170038242295 * year,
+                -0.0000951592254519715870 * year, 0.0000515138902046611451 * solarMass)
+    }
+    double px = 0.0
+    double py = 0.0
+    double pz = 0.0
+    for int i = 0; i < 5; i++ {
+        px = px + bodies[i].vx * bodies[i].mass
+        py = py + bodies[i].vy * bodies[i].mass
+        pz = pz + bodies[i].vz * bodies[i].mass
+    }
+    bodies[0].vx = -px / solarMass
+    bodies[0].vy = -py / solarMass
+    bodies[0].vz = -pz / solarMass
+    io.printLn("{energy(bodies):.9}")
+    for int i = 0; i < n; i++ {
+        advance(bodies, 0.01)
+    }
+    io.printLn("{energy(bodies):.9}")
+    for int i = 0; i < 5; i++ {
+        Body b = bodies[i]
+        delete b
+    }
+}

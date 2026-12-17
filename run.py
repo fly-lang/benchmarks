@@ -286,13 +286,16 @@ def measure(args):
     worst = 0.0
     if "core" in args.suites:
         data["core"] = measure_core(args, tools, build / "core")
+        data["core"]["machine"] = system_info()
         failed = failed or bool(data["core"]["mismatches"])
         worst = max(worst, data["core"]["worst_spread_percent"])
     if "game" in args.suites:
         data["game"] = measure_game(args, tools, build / "game")
+        data["game"]["machine"] = system_info()
         worst = max(worst, data["game"]["worst_spread_percent"])
     if "awfy" in args.suites:
         data["awfy"] = measure_awfy(args, tools, build / "awfy")
+        data["awfy"]["machine"] = system_info()
         worst = max(worst, data["awfy"]["worst_spread_percent"])
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -493,8 +496,6 @@ def kb(n):
 def table(data):
     machine = data["machine"]
     lines = [f"## {SYSTEM_TITLES.get(machine['system'], machine['system'])}", ""]
-    lines.append(f"{machine['cpu']}, {machine['cores']} cores, {machine['platform']}; {machine['date']}.")
-    lines.append("")
     if "core" in data:
         lines += core_table(data["core"], data["margin_percent"])
     if "game" in data:
@@ -502,6 +503,11 @@ def table(data):
     if "awfy" in data:
         lines += awfy_table(data["awfy"], data["margin_percent"])
     return "\n".join(lines)
+
+
+def machine_line(suite):
+    m = suite["machine"]
+    return f"{m['cpu']}, {m['cores']} cores, {m['platform']}; {m['date']}."
 
 
 def rounds_line(suite, margin):
@@ -519,7 +525,7 @@ def languages_table(languages):
 def core_table(data, margin):
     langs = list(data["languages"])
     titles = [data["languages"][lang]["title"] for lang in langs]
-    lines = ["### Fly against other languages", "", rounds_line(data, margin), ""]
+    lines = ["### Fly against other languages", "", machine_line(data), rounds_line(data, margin), ""]
 
     def grid(title, cell):
         rows = [f"**{title}**", "", "| Program | " + " | ".join(titles) + " |",
@@ -559,8 +565,8 @@ def game_table(data, margin):
              "The programs of [The Computer Language Benchmarks Game]"
              "(https://benchmarksgame-team.pages.debian.net/benchmarksgame/) at the sizes of its published "
              "results, one thread; every output has a known SHA-256, checked against the published results. "
-             "The published times come from another machine.",
-             rounds_line(data, margin), "",
+             "The published times come from another machine.", "",
+             machine_line(data), rounds_line(data, margin), "",
              "| Program | Size | " + " | ".join(f"{t} time" for t in titles) + " | " +
              " | ".join(f"{t} memory" for t in titles) + " |",
              "|---|---:|" + "---:|" * (2 * len(langs))]
@@ -585,7 +591,8 @@ def awfy_table(data, margin):
     lines = ["### Are We Fast Yet, Fly only", "",
              "The benchmarks of [Are We Fast Yet](https://github.com/smarr/are-we-fast-yet) run by their "
              "harness, at the sizes of its configuration: the median time of one iteration (the harness times "
-             "each, and checks its result). The published results come from other machines.",
+             "each, and checks its result). The published results come from other machines.", "",
+             machine_line(data),
              f"Median of {data['rounds']} runs of {data['iterations']} iterations; the medians of two runs differ "
              f"by {data['worst_spread_percent']:.1f}% at most (margin {margin}%). Memory: median.", "",
              "| Benchmark | Inner iterations | " + " | ".join(f"{t} per iteration" for t in titles) + " | " +
@@ -607,19 +614,33 @@ def awfy_table(data, margin):
 
 
 def merge(folder, version):
+    """The tables of every job under folder (one suite of one system each) joined: <system>.md and
+    <system>.json for each system, and README.md with all of them."""
     folder = Path(folder)
+    systems = {}
+    for path in sorted(folder.rglob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if "machine" not in data:
+            continue
+        joined = systems.setdefault(data["machine"]["system"], {"machine": data["machine"],
+                                                                "margin_percent": data["margin_percent"]})
+        for suite in ("core", "game", "awfy"):
+            if suite in data:
+                joined[suite] = data[suite]
+    if not systems:
+        sys.exit(f"error: no table in {folder}")
     parts = []
     for name in ("linux", "macos", "windows"):
-        md = folder / f"{name}.md"
-        if md.exists():
-            parts.append(md.read_text(encoding="utf-8"))
-    if not parts:
-        sys.exit(f"error: no table in {folder}")
+        if name in systems:
+            text = table(systems[name])
+            (folder / f"{name}.md").write_text(text, encoding="utf-8")
+            (folder / f"{name}.json").write_text(json.dumps(systems[name], indent=2) + "\n", encoding="utf-8")
+            parts.append(text)
     head = [f"# Fly {version} benchmarks", "",
             "Fly against the release before it and other languages on four programs of its own, and the "
-            "programs of the Benchmarks Game in Fly, on the GitHub runners of each system. The runners are "
-            "shared machines: compare the columns of one table, not tables of different releases. Sources "
-            "and method: "
+            "programs of the Benchmarks Game and of Are We Fast Yet in Fly, on the GitHub runners of each "
+            "system. The runners are shared machines: compare the columns of one table, not tables of "
+            "different releases. Sources and method: "
             "[fly-lang/benchmarks](https://github.com/fly-lang/benchmarks).", ""]
     (folder / "README.md").write_text("\n".join(head) + "\n" + "\n".join(parts), encoding="utf-8")
     print(f"wrote {folder / 'README.md'}")

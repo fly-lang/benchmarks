@@ -33,6 +33,8 @@ jobs:
         # macOS only when asked: its runners are often queued for a long time or lost, and
         # the whole measure would wait for them.
         os: ${{ fromJSON(inputs.macos && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        # One job a suite: they run side by side, and the whole measure takes as long as the longest.
+        suite: [core, game, awfy]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -47,6 +49,7 @@ jobs:
         run: echo "FLYLANG_HOME=$RUNNER_TEMP/flylang" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
+        if: matrix.suite == 'core'
         with:
           distribution: temurin
           java-version: "21"
@@ -56,11 +59,13 @@ jobs:
           python-version: "3.13"
 
       - uses: actions/setup-go@v5
+        if: matrix.suite == 'core'
         with:
           go-version: stable
           cache: false
 
       - name: Rust
+        if: matrix.suite == 'core'
         run: rustup update stable && rustup default stable
 
       - name: The release before
@@ -98,7 +103,7 @@ jobs:
 
       # cl.exe is on the runner, but its environment is set by vcvars64.bat.
       - name: The C++ compiler (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && matrix.suite == 'core'
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
@@ -110,11 +115,11 @@ jobs:
       - name: Measure
         run: |
           python run.py --fly "$FLY" --previous "$FLY_PREVIOUS" --fly-label "$VERSION" \
-              --previous-label "$PREVIOUS" --out measured
+              --previous-label "$PREVIOUS" --suites ${{ matrix.suite }} --out measured
 
       - uses: actions/upload-artifact@v4
         with:
-          name: results-${{ matrix.os }}
+          name: results-${{ matrix.os }}-${{ matrix.suite }}
           path: measured
 
   # One release of this repository per measured version of Fly, tag v<version>: the tables
@@ -136,7 +141,6 @@ jobs:
         with:
           pattern: results-*
           path: measured
-          merge-multiple: true
 
       - name: Publish the release
         run: |

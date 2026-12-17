@@ -102,7 +102,8 @@ releases. Each table names the processor, the system, and the version and option
 The workflow [Benchmarks](.github/workflows/benchmarks.yml) is started by hand with the version to measure
 (and, if wanted, the version to compare it with), or by the release workflow of
 [fly-lang/fly](https://github.com/fly-lang/fly) once a release is published. It installs both versions with
-the published installer, measures on each system and publishes the release `v<version>`; measured again, the release is replaced.
+the published installer and measures each suite on each system in a job of its own, side by side (about
+25 minutes in all); then it publishes the release `v<version>`. Measured again, the release is replaced.
 
 On a machine of your own, with Python 3, Fly and the compilers of the other languages installed:
 

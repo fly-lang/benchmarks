@@ -95,12 +95,12 @@ jobs:
       - name: Measure
         run: |
           python run.py --fly "$FLY" --previous "$FLY_PREVIOUS" --fly-label "$VERSION" \
-              --previous-label "$PREVIOUS" --out "results/$VERSION"
+              --previous-label "$PREVIOUS" --out measured
 
       - uses: actions/upload-artifact@v4
         with:
           name: results-${{ matrix.os }}
-          path: results/${{ inputs.version }}
+          path: measured
 
   publish:
     needs: measure
@@ -110,6 +110,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+
+      # A measure made again replaces the whole folder: no table of an earlier run stays.
+      - name: Clear the earlier tables
+        run: rm -rf "results/${{ inputs.version }}"
 
       - uses: actions/download-artifact@v4
         with:

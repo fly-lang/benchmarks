@@ -31,7 +31,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 CASES = ["list", "map", "strings", "objects"]
-LANGUAGES = ["fly", "previous", "cpp", "java", "python"]
+LANGUAGES = ["fly", "previous", "cpp", "rust", "go", "swift", "java", "python"]
+NATIVE = ["fly", "previous", "cpp", "rust", "go", "swift"]
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -109,6 +110,9 @@ class Toolchains:
         self.java = args.java
         self.javac = args.javac
         self.python = args.python or sys.executable
+        self.go = args.go
+        self.rustc = args.rustc
+        self.swiftc = args.swiftc
         self.msvc = Path(self.cxx).stem.lower() == "cl"
         self.labels = {"fly": args.fly_label, "previous": args.previous_label}
 
@@ -130,6 +134,14 @@ class Toolchains:
                 version = (res.stderr.splitlines() or [""])[0].strip()
                 return "C++", version, "/O2 /EHsc"
             return "C++", first_line([self.cxx, "--version"]), "-O2 -std=c++17"
+        if lang == "rust":
+            return "Rust", first_line([self.rustc, "--version"]), "rustc -O (opt-level 2: no overflow check)"
+        if lang == "go":
+            return "Go", first_line([self.go, "version"]), "go build, default options"
+        if lang == "swift":
+            res = subprocess.run([self.swiftc, "--version"], capture_output=True, text=True)
+            lines = [ln.strip() for ln in (res.stdout + res.stderr).splitlines() if "Swift version" in ln]
+            return "Swift", lines[0] if lines else "", "swiftc -O (overflow checked)"
         if lang == "java":
             return "Java", first_line([self.java, "-version"]), "javac; java with default options"
         return "Python", first_line([self.python, "--version"]), "CPython, default options"
@@ -150,6 +162,18 @@ class Toolchains:
                        f"/Fe:{exe}", f"/Fo:{out}\\"])
             else:
                 check([self.cxx, "-O2", "-std=c++17", "-o", str(exe), str(src / "main.cpp")])
+            return [str(exe)], exe
+        if lang == "rust":
+            exe = out / (case + EXE)
+            check([self.rustc, "-O", "-o", str(exe), str(src / "main.rs")])
+            return [str(exe)], exe
+        if lang == "go":
+            exe = out / (case + EXE)
+            check([self.go, "build", "-o", str(exe), str(src / "main.go")])
+            return [str(exe)], exe
+        if lang == "swift":
+            exe = out / case
+            check([self.swiftc, "-O", "-o", str(exe), str(src / "main.swift")])
             return [str(exe)], exe
         if lang == "java":
             check([self.javac, "-encoding", "UTF-8", "-d", str(out), str(src / "Main.java")])
@@ -210,6 +234,8 @@ def measure(args):
     langs = [lang for lang in LANGUAGES if lang in args.languages]
     if "previous" in langs and not args.previous:
         langs.remove("previous")
+    if "swift" in langs and sys.platform != "darwin":
+        langs.remove("swift")           # Swift is measured on macOS only
     if "fly" in langs and not args.fly:
         sys.exit("error: --fly names the fly to measure")
     cases = [c for c in CASES if c in args.cases]
@@ -334,7 +360,7 @@ def table(data):
 
     lines += grid("Time" + (" (× C++)" if "cpp" in langs else ""), seconds)
     lines += grid("Peak memory", lambda res, lang: mb(res[lang]["peak_bytes"]))
-    native = [lang for lang in langs if lang in ("fly", "previous", "cpp")]
+    native = [lang for lang in langs if lang in NATIVE]
     if native:
         lines += [f"**Executable size**", "",
                   "| Program | " + " | ".join(data["languages"][lang]["title"] for lang in native) + " |",
@@ -383,6 +409,9 @@ def main():
     parser.add_argument("--java", default="java")
     parser.add_argument("--javac", default="javac")
     parser.add_argument("--python", help="the Python to measure (default: this one)")
+    parser.add_argument("--go", default="go")
+    parser.add_argument("--rustc", default="rustc")
+    parser.add_argument("--swiftc", default="swiftc")
     parser.add_argument("--languages", nargs="+", default=LANGUAGES, choices=LANGUAGES)
     parser.add_argument("--cases", nargs="+", default=CASES, choices=CASES)
     parser.add_argument("--runs", type=int, default=5, help="runs per round (default 5)")
@@ -400,8 +429,12 @@ def main():
             sys.exit("error: --merge needs --version")
         merge(args.merge, args.version)
         return
-    if args.java and not shutil.which(args.java) and "java" in args.languages:
-        sys.exit("error: java is not on PATH (--languages leaves it out)")
+    tools = {"java": args.java, "go": args.go, "rust": args.rustc}
+    if sys.platform == "darwin":
+        tools["swift"] = args.swiftc
+    for lang, tool in tools.items():
+        if lang in args.languages and not shutil.which(tool):
+            sys.exit(f"error: {tool} is not on PATH (--languages leaves {lang} out)")
     measure(args)
 
 

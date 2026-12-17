@@ -1,7 +1,7 @@
 name: Benchmarks
 
-# Measures a published release of Fly against the release before it, C++, Java and Python,
-# on Linux and Windows (and macOS when it is in the matrix), and publishes the tables as the
+# Measures a published release of Fly against the release before it, C++, Rust, Go, Java and
+# Python (and Swift on macOS), on Linux and Windows (and macOS when asked), and publishes the tables as the
 # release v<version> of this repository. Started by hand, or by the release workflow of
 # fly-lang/fly with the version it has just published.
 on:
@@ -14,6 +14,10 @@ on:
         description: The release to compare it with (default, the one before it)
         required: false
         default: ""
+      macos:
+        description: Measure on macOS too (its runners are often queued long); Swift is measured there only
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -26,9 +30,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS is left out for now: its runners are often queued for a long time or lost,
-        # and the whole measure would wait for them. Add macos-latest back to measure it.
-        os: [ubuntu-latest, windows-latest]
+        # macOS only when asked: its runners are often queued for a long time or lost, and
+        # the whole measure would wait for them.
+        os: ${{ fromJSON(inputs.macos && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -50,6 +54,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Rust
+        run: rustup update stable && rustup default stable
 
       - name: The release before
         run: |

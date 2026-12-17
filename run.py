@@ -165,7 +165,12 @@ class Toolchains:
             return [str(exe)], exe
         if lang == "rust":
             exe = out / (case + EXE)
-            check([self.rustc, "-O", "-o", str(exe), str(src / "main.rs")])
+            cmd = [self.rustc, "-O", "-o", str(exe), str(src / "main.rs")]
+            if os.name == "nt" and shutil.which(self.cxx):
+                # The link.exe of MSVC, next to cl.exe: in a bash shell the one of Git, a Unix
+                # command, may come first on PATH.
+                cmd += ["-C", f"linker={Path(shutil.which(self.cxx)).parent / 'link.exe'}"]
+            check(cmd)
             return [str(exe)], exe
         if lang == "go":
             exe = out / (case + EXE)

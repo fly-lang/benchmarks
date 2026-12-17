@@ -2,7 +2,7 @@ name: Benchmarks
 
 # Measures a published release of Fly against C++, Rust, Go, Java and Python (and Swift on
 # macOS), and against the C and Java programs of the Benchmarks Game and Are We Fast Yet, on
-# Linux and Windows (and macOS when asked), and publishes the tables as the release
+# Linux, Windows and macOS, and publishes the tables as the release
 # v<version> of this repository. Started by hand, or by the release workflow of fly-lang/fly
 # with the version it has just published.
 on:
@@ -12,9 +12,9 @@ on:
         description: The Fly release to measure, e.g. 0.24.0
         required: true
       macos:
-        description: Measure on macOS too (its runners are often queued long); Swift is measured there only
+        description: Measure on macOS too (Swift is measured there only); false leaves it out
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -27,8 +27,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS only when asked: its runners are often queued for a long time or lost, and
-        # the whole measure would wait for them.
+        # macOS unless macos is false: its runners are sometimes queued for a long time, and the
+        # whole measure waits for them.
         os: ${{ fromJSON(inputs.macos && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
         # One job a suite: they run side by side, and the whole measure takes as long as the longest.
         suite: [core, game, awfy]

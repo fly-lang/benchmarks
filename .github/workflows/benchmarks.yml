@@ -33,9 +33,11 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ inputs.version }}
-      FLYLANG_HOME: ${{ runner.temp }}/flylang
     steps:
       - uses: actions/checkout@v4
+
+      - name: Where Fly goes
+        run: echo "FLYLANG_HOME=$RUNNER_TEMP/flylang" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:

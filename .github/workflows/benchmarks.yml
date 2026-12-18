@@ -4,13 +4,18 @@ name: Benchmarks
 # macOS), and against the C and Java programs of the Benchmarks Game and Are We Fast Yet, on
 # Linux and Windows (and macOS when asked), and publishes the tables as the release
 # v<version> of this repository. Started by hand, or by the release workflow of fly-lang/fly
-# with the version it has just published.
+# with the version it has just published. With `build`, it measures a build of a branch
+# of fly-lang/fly instead (the artifacts of that run of its Build workflow) and publishes
+# nothing: the tables are in the summary of the run and in its files.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: The Fly release to measure, e.g. 0.24.0
+        description: The Fly release to measure, e.g. 0.24.0 (with build, the title of the Fly column)
         required: true
+      build:
+        description: A run id of the Build workflow of fly-lang/fly to measure instead of a release (nothing is published)
+        default: ""
       macos:
         description: Measure on macOS too (Swift is measured there only; its runners are often queued long)
         type: boolean
@@ -69,17 +74,38 @@ jobs:
         if: matrix.suite == 'core'
         run: rustup update stable && rustup default stable
 
+      # A build of a branch: what its Build run uploaded, bin/ and lib/ on Linux and macOS,
+      # the programs next to lib/ on Windows.
+      - name: Fly from a build
+        if: inputs.build != ''
+        run: |
+          case "$RUNNER_OS" in
+            Linux) system=linux ;;
+            Windows) system=windows ;;
+            *) system=macos ;;
+          esac
+          gh run download "${{ inputs.build }}" -R fly-lang/fly -p "$system-artifact-*" -D "$FLYLANG_HOME/build"
+          cd "$FLYLANG_HOME/build"
+          dir="$PWD/$(ls | head -1)"
+          if [ "$RUNNER_OS" = Windows ]; then
+            echo "FLY=$(cygpath -w "$dir/fly.exe")" >> "$GITHUB_ENV"
+          else
+            chmod +x "$dir"/bin/*
+            echo "FLY=$dir/bin/fly" >> "$GITHUB_ENV"
+          fi
+
       - name: The installer of the release
+        if: inputs.build == ''
         run: gh release download "v$VERSION" -R fly-lang/fly -p 'install.*' -D installer
 
       - name: Install Fly (Linux, macOS)
-        if: runner.os != 'Windows'
+        if: runner.os != 'Windows' && inputs.build == ''
         run: |
           sh installer/install.sh --version "$VERSION" --no-modify-path
           echo "FLY=$FLYLANG_HOME/versions/$VERSION/bin/fly" >> "$GITHUB_ENV"
 
       - name: Install Fly (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && inputs.build == ''
         shell: pwsh
         run: |
           $install = [scriptblock]::Create((Get-Content installer/install.ps1 -Raw))
@@ -127,7 +153,21 @@ jobs:
           pattern: results-*
           path: measured
 
+      # A build of a branch is not a release of Fly: its tables stay in this run.
+      - name: The tables of a build
+        if: inputs.build != ''
+        run: |
+          python3 run.py --merge measured --version "$VERSION"
+          cat measured/README.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.build != ''
+        with:
+          name: tables
+          path: measured
+
       - name: Publish the release
+        if: inputs.build == ''
         run: |
           python3 run.py --merge measured --version "$VERSION"
           mkdir dist

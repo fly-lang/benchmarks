@@ -21,10 +21,10 @@ public class Random {
         this.last = 42
     }
 
-    // next — a number in [0, max)
-    public double next(const double max) {
+    // next — the next number, from 0 to 139967
+    public int next() {
         this.last = (this.last * 3877 + 29573) % 139968
-        return max * (double)this.last / 139968.0
+        return this.last
     }
 }
 
@@ -51,7 +51,10 @@ void repeatFasta(const BufWriter out, const string text, const int count, Buf li
     mem.free(src, len + 60)
 }
 
-// randomFasta — count letters drawn from codes with the probabilities probs, 60 to a line
+// randomFasta — count letters drawn from codes with the probabilities probs, 60 to a line. The
+// generator gives 139968 numbers and no other: the letter of each is found once and kept in a
+// table, as the C program of the Benchmarks Game does, so a letter costs one step of the generator
+// and one read.
 void randomFasta(const BufWriter out, const string codes, const double[] probs, const int count,
         const Random rng, Buf line) {
     int k = str.len(codes)
@@ -61,16 +64,19 @@ void randomFasta(const BufWriter out, const string codes, const double[] probs, 
         sum = sum + probs[i]
         cumulative[i] = sum
     }
+    byte[139968] letters
+    int j = 0
+    for int x = 0; x < 139968; x++ {
+        while j < k - 1 && (double)x / 139968.0 >= cumulative[j] {
+            j++
+        }
+        letters[x] = str.byteAt(codes, j)
+    }
     int left = count
     while left > 0 {
         int n = left < 60 ? left : 60
         for int i = 0; i < n; i++ {
-            double r = rng.next(1.0)
-            int j = 0
-            while j < k - 1 && r >= cumulative[j] {
-                j++
-            }
-            mem.writeByte(line.ptr, i, str.byteAt(codes, j))
+            mem.writeByte(line.ptr, i, letters[rng.next()])
         }
         mem.writeByte(line.ptr, n, 10)
         out.write(line, (ulong)(n + 1))

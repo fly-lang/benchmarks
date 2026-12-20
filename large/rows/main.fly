@@ -1,0 +1,183 @@
+import fly.data.List
+import fly.data.Map
+import fly.os.env
+import fly.os.fs
+import fly.os.fs.File
+import fly.os.io
+import fly.os.io.BufReader
+import fly.os.io.Reader
+import fly.str
+import fly.sync
+
+// ─────────────────────────────────────────────────────────────────────────────
+// rows — the One Billion Row Challenge at 20 000 000 rows: a text file of lines
+// `<station>;<temperature>` read by 4 threads, and for each station its lowest,
+// mean and highest temperature, printed in the order of the names.
+//
+// The file is cut in 4 parts of the same size. A thread opens the file, moves to its part and
+// reads the lines that start in it through a buffer, keeping the figures of each station in a
+// map of its own; at the end it adds them to the shared map, under a mutex. A temperature has
+// one decimal: it is kept in tenths, as an integer, so every language computes the same mean.
+// ─────────────────────────────────────────────────────────────────────────────
+
+class Stats {
+    int min
+    int max
+    long sum
+    int count
+
+    Stats(const int tenths) {
+        this.min = tenths
+        this.max = tenths
+        this.sum = tenths
+        this.count = 1
+    }
+}
+
+// parseTenths — the temperature that starts at byte `at` of `line`, in tenths: "-12.3" is -123.
+int parseTenths(const string line, const int at) {
+    int i = at
+    bool negative = false
+    if (int)str.byteAt(line, i) == 45 {             // '-'
+        negative = true
+        i++
+    }
+    int value = 0
+    const int n = str.len(line)
+    while i < n {
+        const int c = (int)str.byteAt(line, i)
+        if c != 46 {                                // '.'
+            value = value * 10 + (c - 48)           // '0'
+        }
+        i++
+    }
+    if negative {
+        return -value
+    }
+    return value
+}
+
+// formatTenths — -123 is "-12.3".
+string formatTenths(const long tenths) {
+    long v = tenths
+    string sign = ""
+    if v < 0 {
+        sign = "-"
+        v = -v
+    }
+    return "{sign}{v / 10}.{v % 10}"
+}
+
+// readPart — the lines of `path` that start in [start, end), added to `stats`.
+void readPart(const string path, const long start, const long end, const Map<string, Stats> stats) {
+    File file = fs.open(path)
+    Reader inner = io.fileReader(file)
+    BufReader r = io.readerNew(inner, 1048576)
+    long pos = start
+    bool more = true
+    string line = ""
+    if start > 0 {
+        // The line that holds the byte before `start` belongs to the part before.
+        file.seekTo(start - 1, 0)
+        more, line = io.bufReadLine(r)
+        pos = start - 1 + str.len(line) + 1
+    }
+    while pos < end {
+        more, line = io.bufReadLine(r)
+        if more == false {
+            break
+        }
+        pos = pos + str.len(line) + 1
+        bool found = false
+        int semi = 0
+        found, semi = str.find(line, ";")
+        const string name = str.substring(line, 0, semi)
+        const int tenths = parseTenths(line, semi + 1)
+        Stats s = null
+        found, s = stats.find(name)
+        if found {
+            if tenths < s.min {
+                s.min = tenths
+            }
+            if tenths > s.max {
+                s.max = tenths
+            }
+            s.sum = s.sum + tenths
+            s.count++
+        } else {
+            stats.put(name, new Stats(tenths))
+        }
+    }
+    io.bufClose(r)
+    delete r
+    delete inner
+    delete file
+}
+
+void main() {
+    List<string> args = env.argsGet()
+    const string path = args.get(1)
+    delete args
+    const int workers = 4
+    const long size = (long)fs.size(path)
+    sync.Mutex m = new sync.Mutex()
+    Map<string, Stats> total = new Map<string, Stats>()
+
+    sync.Group g = new sync.Group()
+    for int t = 0; t < workers; t++ {
+        const long start = size * t / workers
+        const long end = size * (t + 1) / workers
+        g.spawn(() {
+            Map<string, Stats> stats = new Map<string, Stats>()
+            readPart(path, start, end, stats)
+            m.with(() {
+                for e in stats {
+                    bool found = false
+                    Stats s = null
+                    found, s = total.find(e.key)
+                    if found {
+                        if e.value.min < s.min {
+                            s.min = e.value.min
+                        }
+                        if e.value.max > s.max {
+                            s.max = e.value.max
+                        }
+                        s.sum = s.sum + e.value.sum
+                        s.count = s.count + e.value.count
+                        delete e.value
+                    } else {
+                        total.put(e.key, e.value)
+                    }
+                }
+            })
+            delete stats
+        })
+    }
+    g.wait()
+
+    List<string> names = total.keys()
+    names.sort()
+    string out = "\{"
+    long rows = 0
+    for name in names {
+        Stats s = total.get(name)
+        // The mean, rounded to the nearest tenth, a half upwards: floor((2 sum + count) / (2 count)).
+        long twice = 2 * s.sum + s.count
+        long mean = twice / (2 * s.count)
+        if twice < 0 && twice % (2 * s.count) != 0 {
+            mean--
+        }
+        if rows > 0 {
+            out += ", "
+        }
+        out += "{name}={formatTenths(s.min)}/{formatTenths(mean)}/{formatTenths(s.max)}"
+        rows = rows + s.count
+        delete s
+    }
+    out += "\}"
+    io.printLn(out)
+    delete names
+    delete g
+    delete total
+    delete m
+}

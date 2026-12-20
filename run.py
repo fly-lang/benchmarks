@@ -36,7 +36,9 @@ CASES = ["list", "map", "strings", "objects"]
 LANGUAGES = ["fly", "cpp", "rust", "go", "swift", "java", "python"]
 NATIVE = ["fly", "cpp", "rust", "go", "swift"]
 # The larger programs, in large/: each in Fly, C++, Rust, Go and Java.
-LARGE = ["words"]
+LARGE = ["words", "rows"]
+# The rows of the file that `rows` reads (the One Billion Row Challenge has 1 000 000 000).
+ROWS = 20000000
 LARGE_LANGUAGES = ["fly", "cpp", "rust", "go", "java"]
 EXE = ".exe" if os.name == "nt" else ""
 
@@ -342,6 +344,33 @@ def describe_all(tools, langs):
             for lang in langs}
 
 
+def make_rows(path, n):
+    """The file that `rows` reads: n lines `<station>;<temperature>`, 413 stations, one decimal,
+    from the generator of the other programs. Lines end with LF on every system."""
+    names = [f"Station {k:03d}" for k in range(413)]
+    x = 42
+    with open(path, "w", encoding="ascii", newline="\n") as f:
+        block = []
+        for _ in range(n):
+            x = x * 48271 % 2147483647
+            name = names[x % 413]
+            x = x * 48271 % 2147483647
+            t = x % 1999 - 999
+            block.append(f"{name};{'-' if t < 0 else ''}{abs(t) // 10}.{abs(t) % 10}\n")
+            if len(block) == 100000:
+                f.write("".join(block))
+                block = []
+        f.write("".join(block))
+
+
+def short(line):
+    """A printed line as a table shows it: a long one by its start and its SHA-256."""
+    if len(line) <= 160:
+        return line
+    digest = hashlib.sha256(line.encode("utf-8")).hexdigest()
+    return f"{line[:100]}… ({len(line)} characters, SHA-256 {digest[:16]}…)"
+
+
 def measure_core(args, tools, build, large=False):
     """The four programs in every language, or the larger ones (large) in theirs; every language
     must print the same line."""
@@ -361,6 +390,13 @@ def measure_core(args, tools, build, large=False):
             cmd, exe = tools.build(lang, case, build / case / lang, ROOT / "large" / case if large else None)
             commands[(case, lang)] = cmd
             sizes[(case, lang)] = exe.stat().st_size if exe else None
+    if "rows" in cases and large:
+        rows = build / f"rows-{ROWS}.txt"
+        if not rows.exists():
+            print(f"make {rows.name}", flush=True)
+            make_rows(rows, ROWS)
+        for lang in langs:
+            commands[("rows", lang)] = commands[("rows", lang)] + [str(rows)]
 
     samples = {(case, lang): [] for case in cases for lang in langs}
     outputs = {}
@@ -370,7 +406,7 @@ def measure_core(args, tools, build, large=False):
                 for lang in langs:
                     seconds, peak, out, code = run_once(commands[(case, lang)], build)
                     line = out.strip()
-                    print(f"round {rnd + 1} run {run + 1} {case} {lang}: {seconds:.3f} s  {line}", flush=True)
+                    print(f"round {rnd + 1} run {run + 1} {case} {lang}: {seconds:.3f} s  {short(line)}", flush=True)
                     if code != 0:
                         sys.exit(f"error: {case} in {lang} exited with {code}")
                     outputs.setdefault(case, {}).setdefault(lang, set()).add(line)
@@ -381,7 +417,8 @@ def measure_core(args, tools, build, large=False):
         lines = set().union(*outputs[case].values())
         if len(lines) != 1:
             mismatches.append(case)
-            print(f"error: {case} prints different lines: {outputs[case]}", file=sys.stderr)
+            shown = {lang: sorted(short(ln) for ln in got) for lang, got in outputs[case].items()}
+            print(f"error: {case} prints different lines: {shown}", file=sys.stderr)
 
     results = {}
     worst = 0.0
@@ -391,7 +428,7 @@ def measure_core(args, tools, build, large=False):
             results[case][lang] = summary(samples[(case, lang)], args.rounds)
             results[case][lang]["size_bytes"] = sizes[(case, lang)]
             worst = max(worst, results[case][lang]["spread_percent"])
-        results[case]["line"] = sorted(set().union(*outputs[case].values()))[0]
+        results[case]["line"] = short(sorted(set().union(*outputs[case].values()))[0])
     return {"runs": args.runs, "rounds": args.rounds, "worst_spread_percent": worst,
             "mismatches": mismatches, "languages": describe_all(tools, langs), "results": results}
 

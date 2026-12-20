@@ -48,11 +48,19 @@ language with nothing but its standard library.
 | Program | What it does |
 |---|---|
 | [`words`](large/words) | 400 texts of 2 000 lines counted by 4 threads: a channel hands out the texts, each thread builds its text, splits it and counts 8 000 000 words in a map of its own, then adds it to the shared map under a mutex |
+| [`rows`](large/rows) | the [One Billion Row Challenge](https://github.com/gunnarmorling/1brc) at 20 000 000 rows: a text file of 345 MB of lines `<station>;<temperature>` read by 4 threads, each through a buffer from its quarter of the file, and the lowest, mean and highest temperature of each of 413 stations printed in the order of the names |
 
 Each uses what its language gives for threads: `fly.sync` (`Group`, `Channel`, `Mutex`) in Fly, goroutines
 and a channel in Go, `thread::scope` and `sync_channel` in Rust, `Thread` and `ArrayBlockingQueue` in Java;
 C++ has threads but no channel, so its program holds a queue of twenty lines with a mutex and two
 conditions. The time is the one of the clock, with every core of the machine free to work.
+
+`rows` is the one program that reads a file: [`run.py`](run.py) writes it once, with the generator of the
+other programs. The challenge asks for the mean rounded to one decimal: the programs keep a temperature in
+tenths, as an integer, so that no rounding of a floating-point sum can make two languages print different
+lines. They are written here, the plain way, for 4 threads: the fastest published entries of the challenge
+map the file in memory and parse it by hand with vector instructions, which is not how a program is
+usually written.
 
 ## The Benchmarks Game
 

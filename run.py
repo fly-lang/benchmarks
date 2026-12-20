@@ -470,7 +470,12 @@ def measure_self(args, tools):
             seconds, peak, out, code = run_once(program["cmd"], root, env=env)
             print(f"round {rnd + 1} {name}: {seconds:.1f} s", flush=True)
             if code != 0:
-                sys.exit(f"error: {name} exited with {code}:\n{out[-4000:]}")
+                # The script of the suites keeps what the compiler said in its own logs.
+                for log in sorted((root / ".fly" / "bootstrap" / "test").glob("_oneshot_*.log")):
+                    text = log.read_text(encoding="utf-8", errors="replace")
+                    lines = [ln for ln in text.splitlines() if "warning:" not in ln]
+                    print(f"── {log.name}\n" + "\n".join(lines[:60]), file=sys.stderr)
+                sys.exit(f"error: {name} exited with {code}:\n{out[:3000]}")
             samples[name].append((rnd, seconds, None if windows else peak))
     results = {}
     worst = 0.0

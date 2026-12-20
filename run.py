@@ -446,6 +446,8 @@ def measure_self(args, tools):
     windows = os.name == "nt"
     stage = root / ".fly" / "bootstrap" / "stage2"
     env = dict(os.environ, STAGE="2", FLY_BUNDLE_LLVM="1")
+    # The script of the suites takes $FLY when it is set: it must take the compiler just built.
+    env.pop("FLY", None)
     programs = {
         "build": {
             "title": "Fly builds Fly",

@@ -9,6 +9,9 @@ core suite and in each larger program, Fly over C in each program of the Benchma
 Java in Are We Fast Yet. A time alone changes by a third between two runners, and Java more than
 the others, so neither is compared.
 
+Fly building and testing itself has no other language beside it: its times are compared, but only
+with the measures made on the same processor, and with a wider margin (25%).
+
 The runners are not one kind of machine, and Fly over C++ in one program differs by a tenth between
 two processors (the same build: map 1.02 on one, 0.90 on another). So a figure is compared with the
 measures before it made on the same processor, when there are three; else with all of them.
@@ -24,6 +27,7 @@ import statistics
 import sys
 
 WORSE = 1.15        # a figure this many times the median is a regression
+WORSE_TIME = 1.25   # the same for a time, which the load of the runner moves more than a ratio
 ENOUGH = 3          # measures needed before one is judged
 
 
@@ -45,6 +49,8 @@ def figures(folder):
         for name, row in data.get("game", {}).get("results", {}).items():
             if "fly" in row and "c" in row:
                 out[f"{system}: {row.get('title', name)}, Fly ÷ C"] = row["fly"]["seconds"] / row["c"]["seconds"]
+        for name, row in data.get("self", {}).get("results", {}).items():
+            out[f"{system}: {row.get('title', name)}, seconds"] = row["seconds"]
         logs = [math.log(row["fly"]["seconds"] / row["java"]["seconds"])
                 for row in data.get("awfy", {}).get("results", {}).values() if "fly" in row and "java" in row]
         if logs:
@@ -69,7 +75,9 @@ def main():
         system = name.split(":")[0]
         past = [b[name] for b, c in before if name in b and c.get(system) == cpus.get(system)]
         of = "the same processor"
-        if len(past) < ENOUGH:
+        time = name.endswith(", seconds")
+        limit = WORSE_TIME if time else WORSE
+        if len(past) < ENOUGH and not time:
             past = [b[name] for b, c in before if name in b]
             of = "every processor"
         if not past:
@@ -78,7 +86,7 @@ def main():
         median = statistics.median(past)
         change = (now[name] / median - 1) * 100
         mark = ""
-        if len(past) >= ENOUGH and now[name] > median * WORSE:
+        if len(past) >= ENOUGH and now[name] > median * limit:
             mark = "**slower**"
             worse.append(name)
         lines.append(f"| {name} | {now[name]:.2f} | {median:.2f} | {len(past)} on {of} | {change:+.0f}% | {mark} |")

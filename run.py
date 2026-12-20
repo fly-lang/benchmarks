@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the benchmarks of Fly against C++, Rust, Go, Java and Python, its larger programs against
-C++, Rust, Go and Java, and the Benchmarks Game and Are We Fast Yet beside their C and Java programs,
-and writes their tables.
+C++, Rust, Go and Java, the Benchmarks Game and Are We Fast Yet beside their C and Java programs, and
+Fly building and testing itself, and writes their tables.
 
 Every program is built once per language, then run ROUNDS x RUNS times, the languages in
 turn so that a slow moment of the machine falls on all of them. A run counts only when it
@@ -80,15 +80,16 @@ class Output:
         return b"".join(self.parts).decode("utf-8", "replace")
 
 
-def run_once(cmd, cwd, stdin=None, digest=False, text=False):
+def run_once(cmd, cwd, stdin=None, digest=False, text=False, env=None):
     """Runs cmd, its standard input from the file stdin; returns (seconds, peak memory in bytes
-    or None, stdout or its SHA-256 when digest, exit code)."""
+    or None, stdout or its SHA-256 when digest, exit code). On Linux and macOS the peak is the one
+    of the largest process among cmd and those it waited for; on Windows, of cmd alone."""
     with open(stdin, "rb") if stdin else open(os.devnull, "rb") as source:
         if os.name == "nt":
-            return run_once_windows(cmd, cwd, source, digest, text)
+            return run_once_windows(cmd, cwd, source, digest, text, env)
         out = Output(digest, text)
         start = time.perf_counter()
-        proc = subprocess.Popen(cmd, cwd=cwd, stdin=source, stdout=subprocess.PIPE)
+        proc = subprocess.Popen(cmd, cwd=cwd, stdin=source, stdout=subprocess.PIPE, env=env)
         out.read(proc.stdout)
         _, status, usage = os.wait4(proc.pid, 0)
         seconds = time.perf_counter() - start
@@ -98,7 +99,7 @@ def run_once(cmd, cwd, stdin=None, digest=False, text=False):
     return seconds, peak, out.value(), proc.returncode
 
 
-def run_once_windows(cmd, cwd, source, digest, text):
+def run_once_windows(cmd, cwd, source, digest, text, env=None):
     import ctypes
     from ctypes import wintypes
 
@@ -112,7 +113,7 @@ def run_once_windows(cmd, cwd, source, digest, text):
 
     out = Output(digest, text)
     start = time.perf_counter()
-    proc = subprocess.Popen(cmd, cwd=cwd, stdin=source, stdout=subprocess.PIPE)
+    proc = subprocess.Popen(cmd, cwd=cwd, stdin=source, stdout=subprocess.PIPE, env=env)
     out.read(proc.stdout)
     proc.wait()
     seconds = time.perf_counter() - start
@@ -297,6 +298,10 @@ def measure(args):
         data["large"]["machine"] = system_info()
         failed = failed or bool(data["large"]["mismatches"])
         worst = max(worst, data["large"]["worst_spread_percent"])
+    if "self" in args.suites:
+        data["self"] = measure_self(args, tools)
+        data["self"]["machine"] = system_info()
+        worst = max(worst, data["self"]["worst_spread_percent"])
     if "game" in args.suites:
         data["game"] = measure_game(args, tools, build / "game")
         data["game"]["machine"] = system_info()
@@ -431,6 +436,69 @@ def measure_core(args, tools, build, large=False):
         results[case]["line"] = short(sorted(set().union(*outputs[case].values()))[0])
     return {"runs": args.runs, "rounds": args.rounds, "worst_spread_percent": worst,
             "mismatches": mismatches, "languages": describe_all(tools, langs), "results": results}
+
+
+def measure_self(args, tools):
+    """Fly at work on its own sources (--fly-source: a checkout of fly-lang/fly at the commit of
+    the measured fly, after its stage 0): the measured fly builds the whole of Fly, as stage 2 of
+    the bootstrap does, then the compiler it built compiles and runs the suites of the compiler."""
+    root = Path(args.fly_source).resolve()
+    windows = os.name == "nt"
+    stage = root / ".fly" / "bootstrap" / "stage2"
+    env = dict(os.environ, STAGE="2", FLY_BUNDLE_LLVM="1")
+    programs = {
+        "build": {
+            "title": "Fly builds Fly",
+            "what": "`fly build --profile dist` on the sources of Fly: runtime, standard library, compiler, "
+                    "`fly`, `fly-lsp` and `fly-registry`, about 150 000 lines, optimized and linked",
+            "cmd": [str(Path(tools.fly).resolve()), "build", "--profile", "dist", "--out-dir",
+                    ".fly/bootstrap/stage2", "--keep-objects"],
+        },
+        "suites": {
+            "title": "The suites of the compiler",
+            "what": "the compiler just built compiles its own suites, the conformance suites and the driver's "
+                    "with its sources, and runs them: thousands of small programs parsed, checked and compiled",
+            "cmd": (["pwsh", "-NoProfile", "-File", "ci\\windows\\test_compiler.ps1"] if windows
+                    else ["bash", "ci/linux/test_compiler.sh"]),
+        },
+    }
+    samples = {name: [] for name in programs}
+    for rnd in range(args.self_rounds):
+        for name, program in programs.items():
+            if name == "build" and stage.exists():
+                shutil.rmtree(stage)
+            seconds, peak, out, code = run_once(program["cmd"], root, env=env)
+            print(f"round {rnd + 1} {name}: {seconds:.1f} s", flush=True)
+            if code != 0:
+                sys.exit(f"error: {name} exited with {code}:\n{out[-4000:]}")
+            samples[name].append((rnd, seconds, None if windows else peak))
+    results = {}
+    worst = 0.0
+    for name, program in programs.items():
+        results[name] = summary(samples[name], args.self_rounds)
+        results[name]["title"] = program["title"]
+        results[name]["what"] = program["what"]
+        worst = max(worst, results[name]["spread_percent"])
+    return {"rounds": args.self_rounds, "worst_spread_percent": worst,
+            "languages": describe_all(tools, ["fly"]), "results": results}
+
+
+def self_table(data, margin):
+    m = data["machine"]
+    lines = ["### Fly on its own sources", "",
+             "What Fly does most on a developer's machine, measured on Fly itself: the measured compiler "
+             "builds the whole of Fly, then the suites of the compiler are compiled and run. There is no "
+             "other language beside it: these times are compared from one version of Fly to the next, on "
+             f"the same processor, and they use every core ({m['cores']} here).", "",
+             machine_line(data),
+             f"Shortest of {data['rounds']} runs, which differ by {data['worst_spread_percent']:.1f}% at most "
+             f"(margin {margin}%).", "",
+             "| Program | What it does | Time | Largest process |", "|---|---|---:|---:|"]
+    for res in data["results"].values():
+        lines.append(f"| {res['title']} | {res['what']} | {res['seconds']:.1f} s | {mb(res['peak_bytes'])} |")
+    lines.append("")
+    lines += languages_table(data["languages"])
+    return lines
 
 
 def references_here():
@@ -602,6 +670,8 @@ def table(data):
         lines += core_table(data["core"], data["margin_percent"])
     if "large" in data:
         lines += core_table(data["large"], data["margin_percent"], True)
+    if "self" in data:
+        lines += self_table(data["self"], data["margin_percent"])
     if "game" in data:
         lines += game_table(data["game"], data["margin_percent"])
     if "awfy" in data:
@@ -773,7 +843,7 @@ def merge(folder, version):
             continue
         joined = systems.setdefault(data["machine"]["system"], {"machine": data["machine"],
                                                                 "margin_percent": data["margin_percent"]})
-        for suite in ("core", "large", "game", "awfy"):
+        for suite in ("core", "large", "self", "game", "awfy"):
             if suite in data:
                 joined[suite] = data[suite]
     if not systems:
@@ -809,9 +879,13 @@ def main():
     parser.add_argument("--languages", nargs="+", default=LANGUAGES, choices=LANGUAGES)
     parser.add_argument("--cases", nargs="+", default=CASES, choices=CASES)
     parser.add_argument("--suites", nargs="+", default=["core", "large", "game", "awfy"],
-                        choices=["core", "large", "game", "awfy"],
+                        choices=["core", "large", "self", "game", "awfy"],
                         help="core: four programs in every language; large: the larger programs in Fly, C++, "
-                             "Rust, Go and Java; game: the Benchmarks Game in Fly; awfy: Are We Fast Yet in Fly")
+                             "Rust, Go and Java; self: Fly building and testing itself (needs --fly-source); "
+                             "game: the Benchmarks Game in Fly; awfy: Are We Fast Yet in Fly")
+    parser.add_argument("--fly-source", help="self: a checkout of fly-lang/fly at the commit of --fly, after "
+                                             "its stage 0 (ci/linux/stage0.sh, ci/windows/stage0.ps1)")
+    parser.add_argument("--self-rounds", type=int, default=2, help="runs of the self suite (default 2)")
     parser.add_argument("--awfy-rounds", type=int, default=2, help="runs of the awfy harness (default 2)")
     parser.add_argument("--no-references", action="store_true",
                         help="game and awfy: measure Fly alone, without the C and Java programs")
@@ -839,6 +913,8 @@ def main():
         wanted = "core" in args.suites or ("large" in args.suites and lang in LARGE_LANGUAGES)
         if wanted and lang in args.languages and not shutil.which(tool):
             sys.exit(f"error: {tool} is not on PATH (--languages leaves {lang} out)")
+    if "self" in args.suites and not args.fly_source:
+        sys.exit("error: the self suite needs --fly-source")
     measure(args)
 
 

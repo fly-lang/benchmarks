@@ -1,10 +1,12 @@
 # Fly benchmarks
 
-How fast [Fly](https://flylang.org) programs are, in four suites:
+How fast [Fly](https://flylang.org) programs are, in five suites:
 
 - **Fly against other languages**: four programs of this repository, the same in Fly, C++, Rust, Go, Java and
   Python, and Swift on macOS;
 - **larger programs**: programs that do several things at once, the same in Fly, C++, Rust, Go and Java;
+- **Fly on its own sources**: the compiler building the whole of Fly and running its suites, compared from
+  one version of Fly to the next;
 - **the Benchmarks Game**: its programs written in Fly, beside the C and Java programs of the Benchmarks Game,
   measured on the same machine, and set against the times published by the Benchmarks Game;
 - **Are We Fast Yet**: its fourteen benchmarks ported to Fly, beside its Java version on the same machine, and
@@ -61,6 +63,22 @@ tenths, as an integer, so that no rounding of a floating-point sum can make two 
 lines. They are written here, the plain way, for 4 threads: the fastest published entries of the challenge
 map the file in memory and parse it by hand with vector instructions, which is not how a program is
 usually written.
+
+## Fly on its own sources
+
+The largest programs written in Fly are Fly's own: compiler, standard library and tools, about 150 000
+lines. As the Rust and Go projects do with theirs, they are measured against themselves, from one version
+to the next; no other language stands beside them.
+
+| Program | What it does |
+|---|---|
+| Fly builds Fly | the measured `fly` runs `fly build --profile dist` on the sources of Fly at its own commit: runtime, standard library, compiler, `fly`, `fly-lsp`, `fly-registry`, optimized and linked (stage 2 of Fly's bootstrap) |
+| The suites of the compiler | the compiler just built compiles its own suites, the conformance suites and the driver's, with the sources of the compiler, and runs them (`ci/*/test_compiler` of fly-lang/fly) |
+
+Both use every core, and much of the first is LLVM optimizing and linking. The table gives the shortest of
+2 runs and, on Linux and macOS, the peak memory of the largest process. `run.py --suites self --fly-source
+<dir>` needs a checkout of [fly-lang/fly](https://github.com/fly-lang/fly) at the commit of the measured
+`fly`, after its stage 0 (`ci/linux/stage0.sh`, `ci/windows/stage0.ps1`), which fetches LLVM.
 
 ## The Benchmarks Game
 
@@ -153,7 +171,7 @@ On a machine of your own, with Python 3, Fly and the compilers of the other lang
 python3 run.py --fly ~/.flylang/versions/0.24.0/bin/fly
 ```
 
-The tables go to `measured/`. `--suites core`, `large`, `game` or `awfy` measures one part, `--languages` and
+The tables go to `measured/`. `--suites core`, `large`, `self`, `game` or `awfy` measures one part, `--languages` and
 `--cases` take a part of the first, `--no-references` leaves out the C and Java programs of the other two,
 `--runs` and `--rounds` change the count, `--check` exits with 3 when the rounds differ more than `--margin`.
 
@@ -165,7 +183,8 @@ The newest green build of the release branch of Fly in progress is measured ever
 in each program of the first suite and in each larger program, Fly over C in each program of the Benchmarks Game, and the mean
 of Fly over Java in Are We Fast Yet. A time alone changes by a third between two runners, so it is
 not compared; and since a ratio still differs by a tenth between two processors, a figure is set
-against the measures made on the same processor when there are three of them. A figure more than
+against the measures made on the same processor when there are three of them. The times of Fly on its own sources have no
+such ratio: they are compared only with measures on the same processor, with a margin of 25%. A figure more than
 15% above the median of the measures before makes the run red,
 with the table in its summary. Nothing is published, and a night with no new build is skipped.
 

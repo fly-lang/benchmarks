@@ -49,7 +49,7 @@ jobs:
         # and the whole measure would wait for them.
         os: ${{ fromJSON(inputs.macos && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
         # One job a suite: they run side by side, and the whole measure takes as long as the longest.
-        suite: [core, large, game, awfy]
+        suite: [core, large, self, game, awfy]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -137,9 +137,45 @@ jobs:
             if ($_ -match '^([^=]+)=(.*)$') { "$($Matches[1])=$($Matches[2])" >> $env:GITHUB_ENV }
           }
 
+      # Fly on its own sources: the sources of the measured fly (the commit of the build, or the
+      # tag of the release) and what its stage 0 fetches, LLVM above all.
+      - name: The commit of the measured Fly
+        id: source
+        if: matrix.suite == 'self'
+        run: |
+          if [ -n "${{ inputs.build }}" ]; then
+            ref=$(gh run view "${{ inputs.build }}" -R fly-lang/fly --json headSha --jq .headSha)
+          else
+            ref="v$VERSION"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: matrix.suite == 'self'
+        with:
+          repository: fly-lang/fly
+          ref: ${{ steps.source.outputs.ref }}
+          path: fly-src
+
+      - name: Stage 0 of Fly (Linux, macOS)
+        if: matrix.suite == 'self' && runner.os != 'Windows'
+        working-directory: fly-src
+        env:
+          FLY_BUNDLE_LLVM: "1"
+        run: chmod +x ./ci/linux/*.sh && ./ci/linux/stage0.sh
+
+      - name: Stage 0 of Fly (Windows)
+        if: matrix.suite == 'self' && runner.os == 'Windows'
+        working-directory: fly-src
+        env:
+          FLY_BUNDLE_LLVM: "1"
+        shell: pwsh
+        run: .\ci\windows\stage0.ps1
+
       - name: Measure
         run: |
-          python run.py --fly "$FLY" --fly-label "$VERSION" --suites ${{ matrix.suite }} --out measured
+          python run.py --fly "$FLY" --fly-label "$VERSION" --suites ${{ matrix.suite }} --out measured \
+              --fly-source fly-src
 
       - uses: actions/upload-artifact@v4
         with:

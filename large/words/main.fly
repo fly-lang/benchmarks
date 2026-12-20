@@ -1,0 +1,94 @@
+import fly.data.List
+import fly.data.Map
+import fly.os.io
+import fly.str
+import fly.sync
+
+// ─────────────────────────────────────────────────────────────────────────────
+// words — 400 texts of 2 000 lines of 10 words, counted by 4 threads.
+//
+// The main thread sends the number of each text on a channel. A worker takes a number, builds
+// that text by appending (as it would read a file), splits it into lines and words and counts
+// them in a map of its own; when the channel is closed it adds its map to the shared one,
+// under a mutex.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// buildText — the text number `index`: 2 000 lines of 10 words out of 200 000.
+string buildText(const int index) {
+    string text = ""
+    long x = index + 1
+    for int line = 0; line < 2000; line++ {
+        for int w = 0; w < 10; w++ {
+            x = x * 48271 % 2147483647
+            if w > 0 {
+                text += " "
+            }
+            text += "w{x % 200000}"
+        }
+        text += "\n"
+    }
+    return text
+}
+
+// countText — the words of `text` added to `counts`.
+void countText(const string text, const Map<string, int> counts) {
+    List<string> lines = str.split(text, "\n")
+    for line in lines {
+        if str.len(line) == 0 {
+            continue
+        }
+        List<string> words = str.split(line, " ")
+        for word in words {
+            bool found = false
+            int k = 0
+            found, k = counts.find(word)
+            counts.put(word, k + 1)
+        }
+        delete words
+    }
+    delete lines
+}
+
+void main() {
+    const int texts = 400
+    const int workers = 4
+    sync.Channel<int> jobs = new sync.Channel<int>(16)
+    sync.Mutex m = new sync.Mutex()
+    Map<string, int> total = new Map<string, int>()
+
+    sync.Group g = new sync.Group()
+    for int t = 0; t < workers; t++ {
+        g.spawn(() {
+            Map<string, int> counts = new Map<string, int>()
+            for index in jobs {
+                countText(buildText(index), counts)
+            }
+            m.with(() {
+                for e in counts {
+                    bool found = false
+                    int k = 0
+                    found, k = total.find(e.key)
+                    total.put(e.key, k + e.value)
+                }
+            })
+            delete counts
+        })
+    }
+    for int i = 0; i < texts; i++ {
+        jobs.send(i)
+    }
+    jobs.close()
+    g.wait()
+
+    long words = 0
+    long squares = 0
+    for e in total {
+        words = words + e.value
+        squares = squares + (long)e.value * e.value
+    }
+    io.printLn("words texts={texts} words={words} distinct={total.size()} squares={squares}")
+    delete g
+    delete total
+    delete m
+    delete jobs
+}

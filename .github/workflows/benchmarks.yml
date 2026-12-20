@@ -1,7 +1,7 @@
 name: Benchmarks
 
 # Measures a published release of Fly against C++, Rust, Go, Java and Python (and Swift on
-# macOS), and against the C and Java programs of the Benchmarks Game and Are We Fast Yet, on
+# macOS), its larger programs against C++, Rust, Go and Java, and against the C and Java programs of the Benchmarks Game and Are We Fast Yet, on
 # Linux and Windows (and macOS when asked), and publishes the tables as the release
 # v<version> of this repository. Started by hand, or by the release workflow of fly-lang/fly
 # with the version it has just published. With `build`, it measures a build of a branch
@@ -49,7 +49,7 @@ jobs:
         # and the whole measure would wait for them.
         os: ${{ fromJSON(inputs.macos && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
         # One job a suite: they run side by side, and the whole measure takes as long as the longest.
-        suite: [core, game, awfy]
+        suite: [core, large, game, awfy]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -73,7 +73,7 @@ jobs:
           python-version: "3.13"
 
       - uses: actions/setup-go@v5
-        if: matrix.suite == 'core'
+        if: matrix.suite == 'core' || matrix.suite == 'large'
         with:
           go-version: stable
           cache: false
@@ -84,7 +84,7 @@ jobs:
         run: sudo apt-get install -y libpcre2-dev
 
       - name: Rust
-        if: matrix.suite == 'core'
+        if: matrix.suite == 'core' || matrix.suite == 'large'
         run: rustup update stable && rustup default stable
 
       # A build of a branch: what its Build run uploaded, bin/ and lib/ on Linux and macOS,
@@ -128,7 +128,7 @@ jobs:
 
       # cl.exe is on the runner, but its environment is set by vcvars64.bat.
       - name: The C++ compiler (Windows)
-        if: runner.os == 'Windows' && matrix.suite == 'core'
+        if: runner.os == 'Windows' && (matrix.suite == 'core' || matrix.suite == 'large')
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"

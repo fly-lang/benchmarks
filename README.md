@@ -1,9 +1,10 @@
 # Fly benchmarks
 
-How fast [Fly](https://flylang.org) programs are, in three suites:
+How fast [Fly](https://flylang.org) programs are, in four suites:
 
 - **Fly against other languages**: four programs of this repository, the same in Fly, C++, Rust, Go, Java and
   Python, and Swift on macOS;
+- **larger programs**: programs that do several things at once, the same in Fly, C++, Rust, Go and Java;
 - **the Benchmarks Game**: its programs written in Fly, beside the C and Java programs of the Benchmarks Game,
   measured on the same machine, and set against the times published by the Benchmarks Game;
 - **Are We Fast Yet**: its fourteen benchmarks ported to Fly, beside its Java version on the same machine, and
@@ -36,6 +37,22 @@ Each folder holds the same program in every language: `main.fly`, `main.cpp`, `m
   `ArrayList` and `HashMap` in Java, `list` and `dict` in Python. Nothing is tuned by hand. Fly and C++
   release their objects with `delete`, Rust when a `Box` goes out of scope, Swift by reference counting; Go,
   Java and Python have a garbage collector.
+
+## Larger programs
+
+The programs above are one loop or one data structure each, on one thread. [`large/`](large) holds programs
+that do several things at once, each in Fly, C++, Rust, Go and Java (`main.fly`, `main.cpp`, `main.rs`,
+`main.go`, `Main.java`), under the same three rules: same input, same line printed, the usual way of each
+language with nothing but its standard library.
+
+| Program | What it does |
+|---|---|
+| [`words`](large/words) | 400 texts of 2 000 lines counted by 4 threads: a channel hands out the texts, each thread builds its text, splits it and counts 8 000 000 words in a map of its own, then adds it to the shared map under a mutex |
+
+Each uses what its language gives for threads: `fly.sync` (`Group`, `Channel`, `Mutex`) in Fly, goroutines
+and a channel in Go, `thread::scope` and `sync_channel` in Rust, `Thread` and `ArrayBlockingQueue` in Java;
+C++ has threads but no channel, so its program holds a queue of twenty lines with a mutex and two
+conditions. The time is the one of the clock, with every core of the machine free to work.
 
 ## The Benchmarks Game
 
@@ -90,7 +107,7 @@ published ([`awfy/published.json`](awfy/published.json): Crystal, Node.js, Ruby 
 | Language | Built and run with |
 |---|---|
 | Fly | `fly -O2`, every run-time check on (index, overflow, null), as a program ships |
-| C++ | `g++ -O2` on Linux, `clang++ -O2` on macOS, `cl /O2 /EHsc` on Windows |
+| C++ | `g++ -O2 -pthread` on Linux, `clang++ -O2 -pthread` on macOS, `cl /O2 /EHsc` on Windows |
 | C (Benchmarks Game) | the published make line: gcc `-pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge` |
 | Rust | `rustc -O` (opt-level 2, which leaves out the overflow check) |
 | Go | `go build` with its default options |
@@ -128,7 +145,7 @@ On a machine of your own, with Python 3, Fly and the compilers of the other lang
 python3 run.py --fly ~/.flylang/versions/0.24.0/bin/fly
 ```
 
-The tables go to `measured/`. `--suites core`, `game` or `awfy` measures one part, `--languages` and
+The tables go to `measured/`. `--suites core`, `large`, `game` or `awfy` measures one part, `--languages` and
 `--cases` take a part of the first, `--no-references` leaves out the C and Java programs of the other two,
 `--runs` and `--rounds` change the count, `--check` exits with 3 when the rounds differ more than `--margin`.
 
@@ -137,7 +154,7 @@ The tables go to `measured/`. `--suites core`, `game` or `awfy` measures one par
 The newest green build of the release branch of Fly in progress is measured every night
 (`.github/workflows/nightly.yml`), and its figures are compared with the five measures before it
 (`compare.py`). What is compared is what stays the same from one machine to the next: Fly over C++
-in each program of the first suite, Fly over C in each program of the Benchmarks Game, and the mean
+in each program of the first suite and in each larger program, Fly over C in each program of the Benchmarks Game, and the mean
 of Fly over Java in Are We Fast Yet. A time alone changes by a third between two runners, so it is
 not compared; and since a ratio still differs by a tenth between two processors, a figure is set
 against the measures made on the same processor when there are three of them. A figure more than

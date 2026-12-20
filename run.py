@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Runs the benchmarks of Fly against C++, Rust, Go, Java and Python, and the Benchmarks Game and
-Are We Fast Yet beside their C and Java programs, and writes their tables.
+"""Runs the benchmarks of Fly against C++, Rust, Go, Java and Python, its larger programs against
+C++, Rust, Go and Java, and the Benchmarks Game and Are We Fast Yet beside their C and Java programs,
+and writes their tables.
 
 Every program is built once per language, then run ROUNDS x RUNS times, the languages in
 turn so that a slow moment of the machine falls on all of them. A run counts only when it
@@ -34,6 +35,9 @@ ROOT = Path(__file__).resolve().parent
 CASES = ["list", "map", "strings", "objects"]
 LANGUAGES = ["fly", "cpp", "rust", "go", "swift", "java", "python"]
 NATIVE = ["fly", "cpp", "rust", "go", "swift"]
+# The larger programs, in large/: each in Fly, C++, Rust, Go and Java.
+LARGE = ["words"]
+LARGE_LANGUAGES = ["fly", "cpp", "rust", "go", "java"]
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -172,7 +176,7 @@ class Toolchains:
                 res = subprocess.run([self.cxx], capture_output=True, text=True)
                 version = (res.stderr.splitlines() or [""])[0].strip()
                 return "C++", version, "/O2 /EHsc"
-            return "C++", first_line([self.cxx, "--version"]), "-O2 -std=c++17"
+            return "C++", first_line([self.cxx, "--version"]), "-O2 -std=c++17 -pthread"
         if lang == "rust":
             return "Rust", first_line([self.rustc, "--version"]), "rustc -O (opt-level 2: no overflow check)"
         if lang == "go":
@@ -200,7 +204,7 @@ class Toolchains:
                 check([self.cxx, "/nologo", "/O2", "/EHsc", "/utf-8", str(src / "main.cpp"),
                        f"/Fe:{exe}", f"/Fo:{out}\\"])
             else:
-                check([self.cxx, "-O2", "-std=c++17", "-o", str(exe), str(src / "main.cpp")])
+                check([self.cxx, "-O2", "-std=c++17", "-pthread", "-o", str(exe), str(src / "main.cpp")])
             return [str(exe)], exe
         if lang == "rust":
             exe = out / (case + EXE)
@@ -286,6 +290,11 @@ def measure(args):
         data["core"]["machine"] = system_info()
         failed = failed or bool(data["core"]["mismatches"])
         worst = max(worst, data["core"]["worst_spread_percent"])
+    if "large" in args.suites:
+        data["large"] = measure_core(args, tools, build / "large", True)
+        data["large"]["machine"] = system_info()
+        failed = failed or bool(data["large"]["mismatches"])
+        worst = max(worst, data["large"]["worst_spread_percent"])
     if "game" in args.suites:
         data["game"] = measure_game(args, tools, build / "game")
         data["game"]["machine"] = system_info()
@@ -333,19 +342,23 @@ def describe_all(tools, langs):
             for lang in langs}
 
 
-def measure_core(args, tools, build):
-    """The four programs in every language; every language must print the same line."""
+def measure_core(args, tools, build, large=False):
+    """The four programs in every language, or the larger ones (large) in theirs; every language
+    must print the same line."""
     langs = [lang for lang in LANGUAGES if lang in args.languages]
     if "swift" in langs and sys.platform != "darwin":
         langs.remove("swift")           # Swift is measured on macOS only
     cases = [c for c in CASES if c in args.cases]
+    if large:
+        langs = [lang for lang in LARGE_LANGUAGES if lang in args.languages]
+        cases = LARGE
 
     commands = {}
     sizes = {}
     for case in cases:
         for lang in langs:
             print(f"build {case} {lang}", flush=True)
-            cmd, exe = tools.build(lang, case, build / case / lang)
+            cmd, exe = tools.build(lang, case, build / case / lang, ROOT / "large" / case if large else None)
             commands[(case, lang)] = cmd
             sizes[(case, lang)] = exe.stat().st_size if exe else None
 
@@ -550,6 +563,8 @@ def table(data):
     lines = [f"## {SYSTEM_TITLES.get(machine['system'], machine['system'])}", ""]
     if "core" in data:
         lines += core_table(data["core"], data["margin_percent"])
+    if "large" in data:
+        lines += core_table(data["large"], data["margin_percent"], True)
     if "game" in data:
         lines += game_table(data["game"], data["margin_percent"])
     if "awfy" in data:
@@ -574,10 +589,15 @@ def languages_table(languages):
     return lines + [""]
 
 
-def core_table(data, margin):
+def core_table(data, margin, large=False):
     langs = list(data["languages"])
     titles = [data["languages"][lang]["title"] for lang in langs]
     lines = ["### Fly against other languages", "", machine_line(data), rounds_line(data, margin), ""]
+    if large:
+        lines = ["### Larger programs", "",
+                 "Programs that do several things at once, on several threads: the time is the one of the "
+                 "clock, with every core of the machine free to work.", "",
+                 machine_line(data), rounds_line(data, margin), ""]
 
     def grid(title, cell):
         rows = [f"**{title}**", "", "| Program | " + " | ".join(titles) + " |",
@@ -716,7 +736,7 @@ def merge(folder, version):
             continue
         joined = systems.setdefault(data["machine"]["system"], {"machine": data["machine"],
                                                                 "margin_percent": data["margin_percent"]})
-        for suite in ("core", "game", "awfy"):
+        for suite in ("core", "large", "game", "awfy"):
             if suite in data:
                 joined[suite] = data[suite]
     if not systems:
@@ -729,7 +749,7 @@ def merge(folder, version):
             (folder / f"{name}.json").write_text(json.dumps(systems[name], indent=2) + "\n", encoding="utf-8")
             parts.append(text)
     head = [f"# Fly {version} benchmarks", "",
-            "Fly against the release before it and other languages on four programs of its own, and the "
+            "Fly against other languages on four programs of its own and on its larger programs, and the "
             "programs of the Benchmarks Game and of Are We Fast Yet in Fly, on the GitHub runners of each "
             "system. The runners are shared machines: compare the columns of one table, not tables of "
             "different releases. Sources and method: "
@@ -751,9 +771,10 @@ def main():
     parser.add_argument("--swiftc", default="swiftc")
     parser.add_argument("--languages", nargs="+", default=LANGUAGES, choices=LANGUAGES)
     parser.add_argument("--cases", nargs="+", default=CASES, choices=CASES)
-    parser.add_argument("--suites", nargs="+", default=["core", "game", "awfy"], choices=["core", "game", "awfy"],
-                        help="core: four programs in every language; game: the Benchmarks Game in Fly; "
-                             "awfy: Are We Fast Yet in Fly")
+    parser.add_argument("--suites", nargs="+", default=["core", "large", "game", "awfy"],
+                        choices=["core", "large", "game", "awfy"],
+                        help="core: four programs in every language; large: the larger programs in Fly, C++, "
+                             "Rust, Go and Java; game: the Benchmarks Game in Fly; awfy: Are We Fast Yet in Fly")
     parser.add_argument("--awfy-rounds", type=int, default=2, help="runs of the awfy harness (default 2)")
     parser.add_argument("--no-references", action="store_true",
                         help="game and awfy: measure Fly alone, without the C and Java programs")
@@ -778,7 +799,8 @@ def main():
     if sys.platform == "darwin":
         tools["swift"] = args.swiftc
     for lang, tool in tools.items():
-        if "core" in args.suites and lang in args.languages and not shutil.which(tool):
+        wanted = "core" in args.suites or ("large" in args.suites and lang in LARGE_LANGUAGES)
+        if wanted and lang in args.languages and not shutil.which(tool):
             sys.exit(f"error: {tool} is not on PATH (--languages leaves {lang} out)")
     measure(args)
 

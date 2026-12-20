@@ -5,7 +5,7 @@
 
 Each folder holds the tables of one run of the Benchmarks workflow (linux.json, windows.json). What
 is compared is what stays the same from one machine to the next: Fly over C++ in each program of the
-core suite, Fly over C in each program of the Benchmarks Game, and the geometric mean of Fly over
+core suite and in each larger program, Fly over C in each program of the Benchmarks Game, and the geometric mean of Fly over
 Java in Are We Fast Yet. A time alone changes by a third between two runners, and Java more than
 the others, so neither is compared.
 
@@ -38,9 +38,10 @@ def figures(folder):
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
         cpus[system] = data.get("machine", {}).get("cpu", "")
-        for name, row in data.get("core", {}).get("results", {}).items():
-            if "fly" in row and "cpp" in row:
-                out[f"{system}: {name}, Fly ÷ C++"] = row["fly"]["seconds"] / row["cpp"]["seconds"]
+        for suite in ("core", "large"):
+            for name, row in data.get(suite, {}).get("results", {}).items():
+                if "fly" in row and "cpp" in row:
+                    out[f"{system}: {name}, Fly ÷ C++"] = row["fly"]["seconds"] / row["cpp"]["seconds"]
         for name, row in data.get("game", {}).get("results", {}).items():
             if "fly" in row and "c" in row:
                 out[f"{system}: {row.get('title', name)}, Fly ÷ C"] = row["fly"]["seconds"] / row["c"]["seconds"]

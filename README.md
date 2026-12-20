@@ -139,7 +139,9 @@ The newest green build of the release branch of Fly in progress is measured ever
 (`compare.py`). What is compared is what stays the same from one machine to the next: Fly over C++
 in each program of the first suite, Fly over C in each program of the Benchmarks Game, and the mean
 of Fly over Java in Are We Fast Yet. A time alone changes by a third between two runners, so it is
-not compared. A figure more than 15% above the median of the measures before makes the run red,
+not compared; and since a ratio still differs by a tenth between two processors, a figure is set
+against the measures made on the same processor when there are three of them. A figure more than
+15% above the median of the measures before makes the run red,
 with the table in its summary. Nothing is published, and a night with no new build is skipped.
 
 ## License

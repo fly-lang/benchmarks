@@ -9,8 +9,12 @@ core suite, Fly over C in each program of the Benchmarks Game, and the geometric
 Java in Are We Fast Yet. A time alone changes by a third between two runners, and Java more than
 the others, so neither is compared.
 
-A figure more than 15% above the median of the measures before it is a regression: the table goes
-to standard output as Markdown and the exit code is 3. With fewer than three measures before, the
+The runners are not one kind of machine, and Fly over C++ in one program differs by a tenth between
+two processors (the same build: map 1.02 on one, 0.90 on another). So a figure is compared with the
+measures before it made on the same processor, when there are three; else with all of them.
+
+A figure more than 15% above the median of those measures is a regression: the table goes to
+standard output as Markdown and the exit code is 3. With fewer than three measures before, the
 table is written and nothing is judged.
 """
 import json
@@ -24,14 +28,16 @@ ENOUGH = 3          # measures needed before one is judged
 
 
 def figures(folder):
-    """The figures of the run in `folder`, by name."""
+    """The figures of the run in `folder`, by name, and the processor each system ran on."""
     out = {}
+    cpus = {}
     for system in ("linux", "windows"):
         path = os.path.join(folder, system + ".json")
         if not os.path.exists(path):
             continue
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
+        cpus[system] = data.get("machine", {}).get("cpu", "")
         for name, row in data.get("core", {}).get("results", {}).items():
             if "fly" in row and "cpp" in row:
                 out[f"{system}: {name}, Fly ÷ C++"] = row["fly"]["seconds"] / row["cpp"]["seconds"]
@@ -42,26 +48,31 @@ def figures(folder):
                 for row in data.get("awfy", {}).get("results", {}).values() if "fly" in row and "java" in row]
         if logs:
             out[f"{system}: Are We Fast Yet, mean of Fly ÷ Java"] = math.exp(sum(logs) / len(logs))
-    return out
+    return out, cpus
 
 
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    now = figures(sys.argv[1])
+    now, cpus = figures(sys.argv[1])
     before = [figures(folder) for folder in sys.argv[2:]]
-    before = [b for b in before if b]
+    before = [b for b in before if b[0]]
     if not now:
         sys.exit(f"error: no tables in {sys.argv[1]}")
     lines = ["## Against the measures before", "",
              f"{len(before)} measure(s) before this one. A figure more than {round((WORSE - 1) * 100)}% above "
              f"their median is a regression; fewer than {ENOUGH} are not enough to judge.", "",
-             "| Figure | Now | Median before | Change | |", "|---|---:|---:|---:|---|"]
+             "| Figure | Now | Median before | Of | Change | |", "|---|---:|---:|---|---:|---|"]
     worse = []
     for name in sorted(now):
-        past = [b[name] for b in before if name in b]
+        system = name.split(":")[0]
+        past = [b[name] for b, c in before if name in b and c.get(system) == cpus.get(system)]
+        of = "the same processor"
+        if len(past) < ENOUGH:
+            past = [b[name] for b, c in before if name in b]
+            of = "every processor"
         if not past:
-            lines.append(f"| {name} | {now[name]:.2f} | | | new |")
+            lines.append(f"| {name} | {now[name]:.2f} | | | | new |")
             continue
         median = statistics.median(past)
         change = (now[name] / median - 1) * 100
@@ -69,9 +80,11 @@ def main():
         if len(past) >= ENOUGH and now[name] > median * WORSE:
             mark = "**slower**"
             worse.append(name)
-        lines.append(f"| {name} | {now[name]:.2f} | {median:.2f} | {change:+.0f}% | {mark} |")
+        lines.append(f"| {name} | {now[name]:.2f} | {median:.2f} | {len(past)} on {of} | {change:+.0f}% | {mark} |")
     lines.append("")
     lines.append(f"**{len(worse)} regression(s).**" if worse else "No regression.")
+    for system in sorted(cpus):
+        lines.append(f"- {system}: {cpus[system]}")
     print("\n".join(lines))
     sys.exit(3 if worse else 0)
 

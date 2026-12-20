@@ -21,6 +21,19 @@ on:
         type: boolean
         default: false
 
+  # The nightly measure of the branch in progress calls it too (nightly.yml).
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      build:
+        type: string
+        default: ""
+      macos:
+        type: boolean
+        default: false
+
 permissions:
   contents: read
 

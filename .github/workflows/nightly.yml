@@ -1,0 +1,112 @@
+name: Nightly
+
+# Every night, the newest green build of the release branch of Fly in progress is measured and its
+# figures are compared with the measures of the nights before (compare.py): a figure more than 15%
+# above their median makes the run red, with the table in its summary. Nothing is published. A
+# night with no new build is skipped. It can be started by hand, for the same branch or another.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: The branch of fly-lang/fly to measure (default the newest release/* branch)
+        default: ""
+      again:
+        description: Measure even when the build was measured already
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # The build to measure: the last green run of Build on the branch.
+  find:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      build: ${{ steps.find.outputs.build }}
+      label: ${{ steps.find.outputs.label }}
+      skip: ${{ steps.find.outputs.skip }}
+    steps:
+      - name: The newest green build
+        id: find
+        run: |
+          branch="${{ inputs.branch }}"
+          if [ -z "$branch" ]; then
+            branch=$(gh api repos/fly-lang/fly/branches --paginate --jq '.[].name' | grep '^release/' | sort -V | tail -1)
+          fi
+          line=$(gh run list -R fly-lang/fly --workflow Build --branch "$branch" --status success -L 1 \
+              --json databaseId,headSha --jq '.[0] | "\(.databaseId) \(.headSha)"')
+          set -- $line
+          if [ -z "$1" ]; then echo "error: no green Build on $branch"; exit 1; fi
+          echo "build=$1" >> "$GITHUB_OUTPUT"
+          echo "label=$branch ${2:0:7}" >> "$GITHUB_OUTPUT"
+          echo "$2" > sha.txt
+          # the build of the last measure, when there is one
+          skip=false
+          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow nightly.yml -L 20 --json databaseId \
+              --jq ".[] | select(.databaseId != $GITHUB_RUN_ID) | .databaseId")
+          for id in $last; do
+            if gh run download "$id" -R "$GITHUB_REPOSITORY" -n build -D before 2> /dev/null; then
+              if [ "$(cat before/sha.txt)" = "$2" ] && [ "${{ inputs.again }}" != "true" ]; then skip=true; fi
+              break
+            fi
+          done
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "$branch at ${2:0:7}, build $1, skip $skip" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.find.outputs.skip != 'true'
+        with:
+          name: build
+          path: sha.txt
+
+  measure:
+    needs: find
+    if: needs.find.outputs.skip != 'true'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/benchmarks.yml
+    with:
+      version: ${{ needs.find.outputs.label }}
+      build: ${{ needs.find.outputs.build }}
+
+  # This measure against the five before it.
+  compare:
+    needs: [find, measure]
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: tables
+          path: now
+
+      - name: The measures before
+        run: |
+          mkdir before
+          n=0
+          for id in $(gh run list --workflow nightly.yml -L 30 --json databaseId \
+              --jq ".[] | select(.databaseId != $GITHUB_RUN_ID) | .databaseId"); do
+            if gh run download "$id" -n tables -D "before/$id" 2> /dev/null; then
+              n=$((n + 1))
+              [ "$n" = 5 ] && break
+            fi
+          done
+          echo "$n measure(s) before"
+
+      - name: Compare
+        run: |
+          set +e
+          python3 compare.py now before/* > compared.md
+          code=$?
+          cat compared.md >> "$GITHUB_STEP_SUMMARY"
+          cat compared.md
+          exit $code

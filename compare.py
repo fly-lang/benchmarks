@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""Compares one measure of a branch of Fly with the measures before it.
+
+    python3 compare.py NOW BEFORE [BEFORE...]
+
+Each folder holds the tables of one run of the Benchmarks workflow (linux.json, windows.json). What
+is compared is what stays the same from one machine to the next: Fly over C++ in each program of the
+core suite, Fly over C in each program of the Benchmarks Game, and the geometric mean of Fly over
+Java in Are We Fast Yet. A time alone changes by a third between two runners, and Java more than
+the others, so neither is compared.
+
+A figure more than 15% above the median of the measures before it is a regression: the table goes
+to standard output as Markdown and the exit code is 3. With fewer than three measures before, the
+table is written and nothing is judged.
+"""
+import json
+import math
+import os
+import statistics
+import sys
+
+WORSE = 1.15        # a figure this many times the median is a regression
+ENOUGH = 3          # measures needed before one is judged
+
+
+def figures(folder):
+    """The figures of the run in `folder`, by name."""
+    out = {}
+    for system in ("linux", "windows"):
+        path = os.path.join(folder, system + ".json")
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        for name, row in data.get("core", {}).get("results", {}).items():
+            if "fly" in row and "cpp" in row:
+                out[f"{system}: {name}, Fly ÷ C++"] = row["fly"]["seconds"] / row["cpp"]["seconds"]
+        for name, row in data.get("game", {}).get("results", {}).items():
+            if "fly" in row and "c" in row:
+                out[f"{system}: {row.get('title', name)}, Fly ÷ C"] = row["fly"]["seconds"] / row["c"]["seconds"]
+        logs = [math.log(row["fly"]["seconds"] / row["java"]["seconds"])
+                for row in data.get("awfy", {}).get("results", {}).values() if "fly" in row and "java" in row]
+        if logs:
+            out[f"{system}: Are We Fast Yet, mean of Fly ÷ Java"] = math.exp(sum(logs) / len(logs))
+    return out
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    now = figures(sys.argv[1])
+    before = [figures(folder) for folder in sys.argv[2:]]
+    before = [b for b in before if b]
+    if not now:
+        sys.exit(f"error: no tables in {sys.argv[1]}")
+    lines = ["## Against the measures before", "",
+             f"{len(before)} measure(s) before this one. A figure more than {round((WORSE - 1) * 100)}% above "
+             f"their median is a regression; fewer than {ENOUGH} are not enough to judge.", "",
+             "| Figure | Now | Median before | Change | |", "|---|---:|---:|---:|---|"]
+    worse = []
+    for name in sorted(now):
+        past = [b[name] for b in before if name in b]
+        if not past:
+            lines.append(f"| {name} | {now[name]:.2f} | | | new |")
+            continue
+        median = statistics.median(past)
+        change = (now[name] / median - 1) * 100
+        mark = ""
+        if len(past) >= ENOUGH and now[name] > median * WORSE:
+            mark = "**slower**"
+            worse.append(name)
+        lines.append(f"| {name} | {now[name]:.2f} | {median:.2f} | {change:+.0f}% | {mark} |")
+    lines.append("")
+    lines.append(f"**{len(worse)} regression(s).**" if worse else "No regression.")
+    print("\n".join(lines))
+    sys.exit(3 if worse else 0)
+
+
+if __name__ == "__main__":
+    main()

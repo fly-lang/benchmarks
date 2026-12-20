@@ -132,6 +132,16 @@ The tables go to `measured/`. `--suites core`, `game` or `awfy` measures one par
 `--cases` take a part of the first, `--no-references` leaves out the C and Java programs of the other two,
 `--runs` and `--rounds` change the count, `--check` exits with 3 when the rounds differ more than `--margin`.
 
+## Every night
+
+The newest green build of the release branch of Fly in progress is measured every night
+(`.github/workflows/nightly.yml`), and its figures are compared with the five measures before it
+(`compare.py`). What is compared is what stays the same from one machine to the next: Fly over C++
+in each program of the first suite, Fly over C in each program of the Benchmarks Game, and the mean
+of Fly over Java in Are We Fast Yet. A time alone changes by a third between two runners, so it is
+not compared. A figure more than 15% above the median of the measures before makes the run red,
+with the table in its summary. Nothing is published, and a night with no new build is skipped.
+
 ## License
 
 Apache License 2.0, like Fly. The programs copied from the Benchmarks Game and Are We Fast Yet keep their own

@@ -32,29 +32,38 @@ ENOUGH = 3          # measures needed before one is judged
 
 
 def figures(folder):
-    """The figures of the run in `folder`, by name, and the processor each system ran on."""
+    """The figures of the run in `folder`, by name, and the processor each one was measured on:
+    every suite of a system runs in a job of its own, so on a machine of its own."""
     out = {}
     cpus = {}
+
+    def put(name, value, suite):
+        out[name] = value
+        cpus[name] = suite.get("machine", {}).get("cpu", "")
+
     for system in ("linux", "windows"):
         path = os.path.join(folder, system + ".json")
         if not os.path.exists(path):
             continue
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        cpus[system] = data.get("machine", {}).get("cpu", "")
-        for suite in ("core", "large"):
-            for name, row in data.get(suite, {}).get("results", {}).items():
+        for key in ("core", "large"):
+            suite = data.get(key, {})
+            for name, row in suite.get("results", {}).items():
                 if "fly" in row and "cpp" in row:
-                    out[f"{system}: {name}, Fly ÷ C++"] = row["fly"]["seconds"] / row["cpp"]["seconds"]
-        for name, row in data.get("game", {}).get("results", {}).items():
+                    put(f"{system}: {name}, Fly ÷ C++", row["fly"]["seconds"] / row["cpp"]["seconds"], suite)
+        suite = data.get("game", {})
+        for name, row in suite.get("results", {}).items():
             if "fly" in row and "c" in row:
-                out[f"{system}: {row.get('title', name)}, Fly ÷ C"] = row["fly"]["seconds"] / row["c"]["seconds"]
-        for name, row in data.get("self", {}).get("results", {}).items():
-            out[f"{system}: {row.get('title', name)}, seconds"] = row["seconds"]
+                put(f"{system}: {row.get('title', name)}, Fly ÷ C", row["fly"]["seconds"] / row["c"]["seconds"], suite)
+        suite = data.get("self", {})
+        for name, row in suite.get("results", {}).items():
+            put(f"{system}: {row.get('title', name)}, seconds", row["seconds"], suite)
+        suite = data.get("awfy", {})
         logs = [math.log(row["fly"]["seconds"] / row["java"]["seconds"])
-                for row in data.get("awfy", {}).get("results", {}).values() if "fly" in row and "java" in row]
+                for row in suite.get("results", {}).values() if "fly" in row and "java" in row]
         if logs:
-            out[f"{system}: Are We Fast Yet, mean of Fly ÷ Java"] = math.exp(sum(logs) / len(logs))
+            put(f"{system}: Are We Fast Yet, mean of Fly ÷ Java", math.exp(sum(logs) / len(logs)), suite)
     return out, cpus
 
 
@@ -68,12 +77,12 @@ def main():
         sys.exit(f"error: no tables in {sys.argv[1]}")
     lines = ["## Against the measures before", "",
              f"{len(before)} measure(s) before this one. A figure more than {round((WORSE - 1) * 100)}% above "
-             f"their median is a regression; fewer than {ENOUGH} are not enough to judge.", "",
-             "| Figure | Now | Median before | Of | Change | |", "|---|---:|---:|---|---:|---|"]
+             f"their median is a regression ({round((WORSE_TIME - 1) * 100)}% for a time); fewer than {ENOUGH} "
+             "are not enough to judge.", "",
+             "| Figure | Now | Median before | Of | Change | | Processor |", "|---|---:|---:|---|---:|---|---|"]
     worse = []
     for name in sorted(now):
-        system = name.split(":")[0]
-        past = [b[name] for b, c in before if name in b and c.get(system) == cpus.get(system)]
+        past = [b[name] for b, c in before if name in b and c.get(name) == cpus[name]]
         of = "the same processor"
         time = name.endswith(", seconds")
         limit = WORSE_TIME if time else WORSE
@@ -81,7 +90,7 @@ def main():
             past = [b[name] for b, c in before if name in b]
             of = "every processor"
         if not past:
-            lines.append(f"| {name} | {now[name]:.2f} | | | | new |")
+            lines.append(f"| {name} | {now[name]:.2f} | | | | new | {cpus[name]} |")
             continue
         median = statistics.median(past)
         change = (now[name] / median - 1) * 100
@@ -89,11 +98,10 @@ def main():
         if len(past) >= ENOUGH and now[name] > median * limit:
             mark = "**slower**"
             worse.append(name)
-        lines.append(f"| {name} | {now[name]:.2f} | {median:.2f} | {len(past)} on {of} | {change:+.0f}% | {mark} |")
+        lines.append(f"| {name} | {now[name]:.2f} | {median:.2f} | {len(past)} on {of} | {change:+.0f}% | {mark} | "
+                     f"{cpus[name]} |")
     lines.append("")
     lines.append(f"**{len(worse)} regression(s).**" if worse else "No regression.")
-    for system in sorted(cpus):
-        lines.append(f"- {system}: {cpus[system]}")
     print("\n".join(lines))
     sys.exit(3 if worse else 0)
 

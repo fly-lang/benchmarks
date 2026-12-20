@@ -452,7 +452,7 @@ def measure_self(args, tools):
             "what": "`fly build --profile dist` on the sources of Fly: runtime, standard library, compiler, "
                     "`fly`, `fly-lsp` and `fly-registry`, about 150 000 lines, optimized and linked",
             "cmd": [str(Path(tools.fly).resolve()), "build", "--profile", "dist", "--out-dir",
-                    ".fly/bootstrap/stage2", "--keep-objects"],
+                    ".fly/bootstrap/stage2"],
         },
         "suites": {
             "title": "The suites of the compiler",
@@ -473,8 +473,8 @@ def measure_self(args, tools):
                 # The script of the suites keeps what the compiler said in its own logs.
                 for log in sorted((root / ".fly" / "bootstrap" / "test").glob("_oneshot_*.log")):
                     text = log.read_text(encoding="utf-8", errors="replace")
-                    lines = [ln for ln in text.splitlines() if "warning:" not in ln]
-                    print(f"── {log.name}\n" + "\n".join(lines[:60]), file=sys.stderr)
+                    lines = [ln for ln in text.splitlines() if "error" in ln.lower()]
+                    print(f"── {log.name}\n" + "\n".join(lines[:40]), file=sys.stderr)
                 sys.exit(f"error: {name} exited with {code}:\n{out[:3000]}")
             samples[name].append((rnd, seconds, None if windows else peak))
     results = {}

@@ -88,7 +88,8 @@ jobs:
         run: rustup update stable && rustup default stable
 
       # A build of a branch: what its Build run uploaded, bin/ and lib/ on Linux and macOS,
-      # the programs next to lib/ on Windows.
+      # the programs next to lib/ on Windows. A push uploads <system>-artifact-<branch>, the commit
+      # of a version <system>-lean, the build a release ships.
       - name: Fly from a build
         if: inputs.build != ''
         run: |
@@ -97,7 +98,7 @@ jobs:
             Windows) system=windows ;;
             *) system=macos ;;
           esac
-          gh run download "${{ inputs.build }}" -R fly-lang/fly -p "$system-artifact-*" -D "$FLYLANG_HOME/build"
+          gh run download "${{ inputs.build }}" -R fly-lang/fly -p "$system-artifact-*" -p "$system-lean" -D "$FLYLANG_HOME/build"
           cd "$FLYLANG_HOME/build"
           dir="$PWD/$(ls | head -1)"
           if [ "$RUNNER_OS" = Windows ]; then

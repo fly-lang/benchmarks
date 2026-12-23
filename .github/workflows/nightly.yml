@@ -2,7 +2,7 @@ name: Nightly
 
 # Every night, the newest green build of the release branch of Fly in progress is measured and its
 # figures are compared with the measures of the nights before (compare.py): a figure more than 15%
-# above their median makes the run red, with the table in its summary. Nothing is published. A
+# above them makes the run red, with the table in its summary. Nothing is published. A
 # night with no new build is skipped. It can be started by hand, for the same branch or another.
 on:
   schedule:
@@ -75,7 +75,7 @@ jobs:
       version: ${{ needs.find.outputs.label }}
       build: ${{ needs.find.outputs.build }}
 
-  # This measure against the five before it.
+  # This measure against the ones before it: enough of them to find some on the same processor.
   compare:
     needs: [find, measure]
     runs-on: ubuntu-latest
@@ -97,7 +97,7 @@ jobs:
               --jq ".[] | select(.databaseId != $GITHUB_RUN_ID) | .databaseId"); do
             if gh run download "$id" -n tables -D "before/$id" 2> /dev/null; then
               n=$((n + 1))
-              [ "$n" = 5 ] && break
+              [ "$n" = 15 ] && break
             fi
           done
           echo "$n measure(s) before"

@@ -1,6 +1,6 @@
 # License of the reference programs
 
-The C and Java programs in `game/*/ref/` are copied unchanged from
+The C, C++ and Java programs in `game/*/ref/` are copied unchanged from
 [The Computer Language Benchmarks Game](https://benchmarksgame-team.pages.debian.net/benchmarksgame/)
 (each file names its page), under its revised BSD license:
 

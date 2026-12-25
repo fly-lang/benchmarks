@@ -7,7 +7,7 @@ How fast [Fly](https://flylang.org) programs are, in five suites:
 - **larger programs**: programs that do several things at once, the same in Fly, C++, Rust, Go and Java;
 - **Fly on its own sources**: the compiler building the whole of Fly and running its suites, compared from
   one version of Fly to the next;
-- **the Benchmarks Game**: its programs written in Fly, beside the C and Java programs of the Benchmarks Game,
+- **the Benchmarks Game**: its programs written in Fly, beside the C, C++ and Java programs of the Benchmarks Game,
   measured on the same machine, and set against the times published by the Benchmarks Game;
 - **Are We Fast Yet**: its fourteen benchmarks ported to Fly, beside its Java version on the same machine, and
   set against the factors over Java it published.
@@ -97,12 +97,13 @@ in Fly, one thread each, at the sizes of the published results. Each output must
 | [`knucleotide`](game/knucleotide) | fasta 25 000 000 | a hash table: the pieces of a DNA sequence read from standard input |
 | [`regexredux`](game/regexredux) | fasta 5 000 000 | `fly.regex`: matches and replacements on 50 MB |
 
-Beside each, on Linux, run the C and the Java program of the Benchmarks Game (`game/*/ref/`, copied
+Beside each, on Linux, run the C, the C++ and the Java program of the Benchmarks Game (`game/*/ref/`, copied
 unchanged, [license](game/LICENSE-benchmarksgame.md)), chosen by one rule: the fastest program of the language
 that ran on one core there and needs nothing but the standard library; where there is none, the fastest one
-that needs nothing else, and it is compared by its CPU time. Two exceptions, as published: regex-redux in C
-uses PCRE2, k-nucleotide in C uses `khash.h` from klib ([`game/include`](game/include)). Every program, Fly's
-too, is bound to one core with `taskset`. C is built with the published make line (gcc `-O3 -march=ivybridge`);
+that needs nothing else, and it is compared by its CPU time. Three exceptions, as published: regex-redux in C
+uses PCRE2 and in C++ Boost.Regex (the only C++ program measured there), k-nucleotide in C uses `khash.h` from
+klib ([`game/include`](game/include)). Every program, Fly's
+too, is bound to one core with `taskset`. C and C++ are built with the published make lines (gcc and g++ `-O3 -march=ivybridge`);
 Java runs on the JVM (the published times are of GraalVM native images).
 
 The C program measures the machine: its published CPU time divided by its time here says how much slower the
@@ -135,6 +136,7 @@ published ([`awfy/published.json`](awfy/published.json): Crystal, Node.js, Ruby 
 | Fly | `fly -O2`, every run-time check on (index, overflow, null), as a program ships |
 | C++ | `g++ -O2 -pthread` on Linux, `clang++ -O2 -pthread` on macOS, `cl /O2 /EHsc` on Windows |
 | C (Benchmarks Game) | the published make line: gcc `-pipe -Wall -O3 -fomit-frame-pointer -march=ivybridge` |
+| C++ (Benchmarks Game) | the published make line: g++ `-pipe -O3 -fomit-frame-pointer -march=ivybridge` |
 | Rust | `rustc -O` (opt-level 2, which leaves out the overflow check) |
 | Go | `go build` with its default options |
 | Swift (macOS only) | `swiftc -O` (overflow checked) |

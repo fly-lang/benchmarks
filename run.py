@@ -509,9 +509,10 @@ def self_table(data, margin):
 
 
 def references_here():
-    """True when the reference programs can be built here: Linux with gcc, javac and taskset."""
+    """True when the reference programs can be built here: Linux with gcc, g++, javac and taskset."""
     return (sys.platform.startswith("linux") and shutil.which("gcc") is not None and
-            shutil.which("javac") is not None and shutil.which("taskset") is not None)
+            shutil.which("g++") is not None and shutil.which("javac") is not None and
+            shutil.which("taskset") is not None)
 
 
 def pinned(cmd):
@@ -522,16 +523,18 @@ def pinned(cmd):
 
 
 def measure_game(args, tools, build):
-    """The Benchmarks Game programs in Fly at the sizes of the published results, beside the C and
-    Java programs of the Benchmarks Game when they can be built here; every output must have the
+    """The Benchmarks Game programs in Fly at the sizes of the published results, beside the C, C++
+    and Java programs of the Benchmarks Game when they can be built here; every output must have the
     known SHA-256."""
     config = json.loads((ROOT / "game" / "cases.json").read_text(encoding="utf-8"))
     cases = config["cases"]
     refs = references_here() and not args.no_references
-    langs = ["fly"] + (["c", "java"] if refs else [])
+    langs = ["fly"] + (["c", "cpp", "java"] if refs else [])
     columns = {"fly": tools.describe("fly")}
     if refs:
         columns["c"] = ("C gcc", first_line(["gcc", "--version"]), "the published make line, -O3 -march=ivybridge")
+        columns["cpp"] = ("C++ g++", first_line(["g++", "--version"]),
+                          "the published make line, -O3 -march=ivybridge")
         columns["java"] = ("Java", first_line([tools.java, "-version"]), "javac; java with default options (HotSpot)")
     commands = {}
     for case in cases:
@@ -547,6 +550,11 @@ def measure_game(args, tools, build):
             flags = [f.replace("{include}", str(ROOT / "game" / "include")) for f in ref["c"]["flags"]]
             check(["gcc"] + flags + [str(src / "ref" / f"{case}.c"), "-o", str(exe)] + ref["c"]["libs"])
             commands[(case, "c")] = [str(exe)] + cases[case].get("args", ["0"])
+            (out / "cpp").mkdir(parents=True, exist_ok=True)
+            exe = out / "cpp" / case
+            check(["g++"] + ref["cpp"]["flags"] + [str(src / "ref" / f"{case}.cpp"), "-o", str(exe)] +
+                  ref["cpp"]["libs"])
+            commands[(case, "cpp")] = [str(exe)] + cases[case].get("args", ["0"])
             (out / "java").mkdir(parents=True, exist_ok=True)
             cls = ref["java"]["class"]
             check([tools.javac, "-encoding", "UTF-8", "-d", str(out / "java"), str(src / "ref" / f"{cls}.java")])
@@ -760,19 +768,21 @@ def game_table(data, margin):
     pub = data["published"]
     lines = ["### The Benchmarks Game", "",
              "The programs of [The Computer Language Benchmarks Game](" + pub["site"] + ") at the sizes of its "
-             "published results: Fly beside the C and Java programs of the Benchmarks Game that ran fastest there "
+             "published results: Fly beside the C, C++ and Java programs of the Benchmarks Game that ran fastest there "
              "on one core, every output checked by its SHA-256." +
              (" Every program is bound to one core (`taskset`)." if data.get("pinned") else ""), "",
              machine_line(data), rounds_line(data, margin), ""]
-    head = "| Program | Size | Fly |" + (" C gcc | Java | Fly ÷ C | Fly ÷ Java |" if refs else "") + " Fly memory |"
-    lines += [head, "|---|---:|" + "---:|" * (5 if refs else 2)]
+    head = ("| Program | Size | Fly |" + (" C gcc | C++ g++ | Java | Fly ÷ C | Fly ÷ C++ | Fly ÷ Java |" if refs else "") +
+            " Fly memory |")
+    lines += [head, "|---|---:|" + "---:|" * (8 if refs else 2)]
     for res in data["results"].values():
         fly = res["fly"]["seconds"]
         row = f"| {res['title']} | {res['size']} | {fly:.2f} s |"
         if refs:
             c = res["c"]["seconds"]
+            p = res["cpp"]["seconds"]
             j = res["java"]["seconds"]
-            row += f" {c:.2f} s | {j:.2f} s | {fly / c:.2f} | {fly / j:.2f} |"
+            row += f" {c:.2f} s | {p:.2f} s | {j:.2f} s | {fly / c:.2f} | {fly / p:.2f} | {fly / j:.2f} |"
         row += f" {mb(res['fly']['peak_bytes'])} |"
         lines.append(row)
     lines.append("")
@@ -784,18 +794,21 @@ def game_table(data, margin):
                   "slower that machine is, and Fly's time times that factor is an estimate of Fly there. "
                   "Programs that use several cores there are compared by their CPU time.", "",
                   "| Program | C published | C here | Machine factor | Fly here | Fly estimated there | "
-                  "Java published | Fly there ÷ C there | Fly there ÷ Java there |",
-                  "|---|---|---:|---:|---:|---:|---|---:|---:|"]
+                  "C++ published | Java published | Fly there ÷ C there | Fly there ÷ C++ there | "
+                  "Fly there ÷ Java there |",
+                  "|---|---|---:|---:|---:|---:|---|---|---:|---:|---:|"]
         for res in data["results"].values():
             rc = res["ref"]["c"]
+            rp = res["ref"]["cpp"]
             rj = res["ref"]["java"]
             factor = rc["cpu"] / res["c"]["seconds"]
             factors.append(factor)
             fly_there = res["fly"]["seconds"] * factor
             lines.append(f"| {res['title']} | {rc['program']}: {rc['secs']:.2f} s (CPU {rc['cpu']:.2f} s) | "
                          f"{res['c']['seconds']:.2f} s | {factor:.2f} | {res['fly']['seconds']:.2f} s | "
-                         f"{fly_there:.2f} s | {rj['program']}: {rj['secs']:.2f} s (CPU {rj['cpu']:.2f} s) | "
-                         f"{fly_there / rc['cpu']:.2f} | {fly_there / rj['cpu']:.2f} |")
+                         f"{fly_there:.2f} s | {rp['program']}: {rp['secs']:.2f} s (CPU {rp['cpu']:.2f} s) | "
+                         f"{rj['program']}: {rj['secs']:.2f} s (CPU {rj['cpu']:.2f} s) | "
+                         f"{fly_there / rc['cpu']:.2f} | {fly_there / rp['cpu']:.2f} | {fly_there / rj['cpu']:.2f} |")
         lines += ["", f"Geometric mean of the machine factors: {geomean(factors):.2f}. Published results read on "
                   f"{pub['read']}.", ""]
     lines += languages_table(data["languages"])

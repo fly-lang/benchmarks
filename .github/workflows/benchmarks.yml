@@ -78,10 +78,10 @@ jobs:
           go-version: stable
           cache: false
 
-      # The C program of regex-redux in the Benchmarks Game uses PCRE2.
-      - name: PCRE2 (Linux)
+      # In the Benchmarks Game the C program of regex-redux uses PCRE2, the C++ one Boost.Regex.
+      - name: PCRE2 and Boost.Regex (Linux)
         if: runner.os == 'Linux' && matrix.suite == 'game'
-        run: sudo apt-get install -y libpcre2-dev
+        run: sudo apt-get install -y libpcre2-dev libboost-regex-dev
 
       - name: Rust
         if: matrix.suite == 'core' || matrix.suite == 'large'

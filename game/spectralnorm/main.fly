@@ -9,10 +9,11 @@ import fly.str
 // method on its N x N corner.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// a — the entry (i, j) of the matrix
+// a — the entry (i, j) of the matrix. Its arithmetic is of `long`: two `int` made wider cannot overflow
+// when they are added, so that sum needs no check at every turn of the loops that call this.
 double a(const int i, const int j) {
-    int ij = i + j
-    return 1.0 / (double)(ij * (ij + 1) / 2 + i + 1)
+    long ij = (long)i + (long)j
+    return 1.0 / (double)(ij * (ij + 1) / 2 + (long)i + 1)
 }
 
 // multiplyAv — av = A v

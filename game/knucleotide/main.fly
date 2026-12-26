@@ -33,10 +33,10 @@ Map<long, int> count(const pointer seq, const int len, const int k) {
     for int i = 0; i < len; i++ {
         key = ((key << 2) | (long)mem.readByte(seq, i)) & mask
         if i >= k - 1 {
-            bool found = false
-            int n = 0
-            found, n = table.find(key)
-            table.put(key, n + 1)
+            // one lookup for a piece: the count it has, or 0, becomes one more
+            table.update(key, (const int n) {
+                return n + 1
+            })
         }
     }
     return table

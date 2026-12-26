@@ -6,35 +6,62 @@ import fly.str
 
 // ─────────────────────────────────────────────────────────────────────────────
 // spectral-norm — the Benchmarks Game program: the spectral norm of an infinite matrix, by the power
-// method on its N x N corner.
+// method on its N x N corner. Two rows are summed together, so that the processor makes their divisions
+// two at a time; each row is still summed in its own order.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// a — the entry (i, j) of the matrix. Its arithmetic is of `long`: two `int` made wider cannot overflow
-// when they are added, so that sum needs no check at every turn of the loops that call this.
-double a(const int i, const int j) {
+// d — what the entry (i, j) of the matrix divides 1 by. Its arithmetic is of `long`: two `int` made wider cannot
+// overflow when they are added, so that sum needs no check at every turn of the loops that call this.
+double d(const int i, const int j) {
     long ij = (long)i + (long)j
-    return 1.0 / (double)(ij * (ij + 1) / 2 + (long)i + 1)
+    return (double)(ij * (ij + 1) / 2 + (long)i + 1)
 }
 
 // multiplyAv — av = A v
 void multiplyAv(const int n, const double[] v, const double[] av) {
-    for int i = 0; i < n; i++ {
-        double sum = 0.0
+    int i = 0
+    while i + 1 < n {
+        double s0 = 0.0
+        double s1 = 0.0
         for int j = 0; j < n; j++ {
-            sum = sum + a(i, j) * v[j]
+            double x = v[j]
+            s0 = s0 + x / d(i, j)
+            s1 = s1 + x / d(i + 1, j)
         }
-        av[i] = sum
+        av[i] = s0
+        av[i + 1] = s1
+        i = i + 2
+    }
+    if i < n {
+        double s0 = 0.0
+        for int j = 0; j < n; j++ {
+            s0 = s0 + v[j] / d(i, j)
+        }
+        av[i] = s0
     }
 }
 
 // multiplyAtv — atv = transpose(A) v
 void multiplyAtv(const int n, const double[] v, const double[] atv) {
-    for int i = 0; i < n; i++ {
-        double sum = 0.0
+    int i = 0
+    while i + 1 < n {
+        double s0 = 0.0
+        double s1 = 0.0
         for int j = 0; j < n; j++ {
-            sum = sum + a(j, i) * v[j]
+            double x = v[j]
+            s0 = s0 + x / d(j, i)
+            s1 = s1 + x / d(j, i + 1)
         }
-        atv[i] = sum
+        atv[i] = s0
+        atv[i + 1] = s1
+        i = i + 2
+    }
+    if i < n {
+        double s0 = 0.0
+        for int j = 0; j < n; j++ {
+            s0 = s0 + v[j] / d(j, i)
+        }
+        atv[i] = s0
     }
 }
 

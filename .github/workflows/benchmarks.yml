@@ -20,6 +20,9 @@ on:
         description: Measure on macOS too (Swift is measured there only; its runners are often queued long)
         type: boolean
         default: false
+      suites:
+        description: The suites to measure, a JSON list such as ["game"]; empty for all (with build only)
+        default: ""
 
   # The nightly measure of the branch in progress calls it too (nightly.yml).
   workflow_call:
@@ -49,7 +52,8 @@ jobs:
         # and the whole measure would wait for them.
         os: ${{ fromJSON(inputs.macos && '["ubuntu-latest", "windows-latest", "macos-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
         # One job a suite: they run side by side, and the whole measure takes as long as the longest.
-        suite: [core, large, self, game, awfy]
+        # A release is always measured whole: its tables are published.
+        suite: ${{ fromJSON(inputs.build != '' && inputs.suites || '["core", "large", "self", "game", "awfy"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -84,7 +88,7 @@ jobs:
         run: sudo apt-get install -y libpcre2-dev libboost-regex-dev
 
       - name: Rust
-        if: matrix.suite == 'core' || matrix.suite == 'large'
+        if: matrix.suite == 'core' || matrix.suite == 'large' || (matrix.suite == 'game' && runner.os == 'Linux')
         run: rustup update stable && rustup default stable
 
       # A build of a branch: what its Build run uploaded, bin/ and lib/ on Linux and macOS,

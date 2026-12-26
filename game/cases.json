@@ -43,6 +43,20 @@
           "secs": 4.09,
           "cpu": 4.09
         },
+        "rust": {
+          "page": "nbody-rust-9",
+          "program": "Rust #9",
+          "flags": [
+            "-C",
+            "opt-level=3",
+            "-C",
+            "target-cpu=ivybridge",
+            "-C",
+            "codegen-units=1"
+          ],
+          "secs": 2.19,
+          "cpu": 2.19
+        },
         "java": {
           "page": "nbody-graalvmaot-4",
           "class": "nbody",
@@ -90,6 +104,20 @@
           "secs": 5.34,
           "cpu": 5.34
         },
+        "rust": {
+          "page": "spectralnorm-rust-1",
+          "program": "Rust",
+          "flags": [
+            "-C",
+            "opt-level=3",
+            "-C",
+            "target-cpu=ivybridge",
+            "-C",
+            "codegen-units=1"
+          ],
+          "secs": 0.72,
+          "cpu": 2.86
+        },
         "java": {
           "page": "spectralnorm-graalvmaot-8",
           "class": "spectralnorm",
@@ -135,6 +163,20 @@
           "secs": 14.06,
           "cpu": 14.04
         },
+        "rust": {
+          "page": "fannkuchredux-rust-2",
+          "program": "Rust #2",
+          "flags": [
+            "-C",
+            "opt-level=3",
+            "-C",
+            "target-cpu=ivybridge",
+            "-C",
+            "codegen-units=1"
+          ],
+          "secs": 9.19,
+          "cpu": 36.04
+        },
         "java": {
           "page": "fannkuchredux-graalvmaot-3",
           "class": "fannkuchredux",
@@ -179,6 +221,20 @@
           "secs": 13.47,
           "cpu": 13.47
         },
+        "rust": {
+          "page": "mandelbrot-rust-1",
+          "program": "Rust",
+          "flags": [
+            "-C",
+            "opt-level=3",
+            "-C",
+            "target-cpu=ivybridge",
+            "-C",
+            "codegen-units=1"
+          ],
+          "secs": 2.01,
+          "cpu": 7.89
+        },
         "java": {
           "page": "mandelbrot-graalvmaot-8",
           "class": "mandelbrot",
@@ -222,6 +278,20 @@
           "libs": [],
           "secs": 1.85,
           "cpu": 1.84
+        },
+        "rust": {
+          "page": "fasta-rust-3",
+          "program": "Rust #3",
+          "flags": [
+            "-C",
+            "opt-level=3",
+            "-C",
+            "target-cpu=ivybridge",
+            "-C",
+            "codegen-units=1"
+          ],
+          "secs": 2.03,
+          "cpu": 2.03
         },
         "java": {
           "page": "fasta-graalvmaot-4",
@@ -275,6 +345,20 @@
           "secs": 4.19,
           "cpu": 13.94
         },
+        "rust": {
+          "page": "knucleotide-rust-1",
+          "program": "Rust",
+          "flags": [
+            "-C",
+            "opt-level=3",
+            "-C",
+            "target-cpu=ivybridge",
+            "-C",
+            "codegen-units=1"
+          ],
+          "secs": 21.08,
+          "cpu": 64.57
+        },
         "java": {
           "page": "knucleotide-graalvmaot-8",
           "class": "knucleotide",
@@ -327,6 +411,23 @@
           ],
           "secs": 12.37,
           "cpu": 17.94
+        },
+        "rust": {
+          "page": "regexredux-rust-1",
+          "program": "Rust",
+          "flags": [
+            "-C",
+            "opt-level=3",
+            "-C",
+            "target-cpu=ivybridge",
+            "-C",
+            "codegen-units=1"
+          ],
+          "secs": 1.35,
+          "cpu": 1.6,
+          "crates": {
+            "regex": "=1.11.1"
+          }
         },
         "java": {
           "page": "regexredux-graalvmaot-6",

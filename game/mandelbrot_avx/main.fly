@@ -1,0 +1,88 @@
+import fly.arch.x86
+import fly.data.List
+import fly.mem
+import fly.os.env
+import fly.os.io
+import fly.os.io.Buf
+import fly.os.io.Writer
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// mandelbrot — the Benchmarks Game program: the Mandelbrot set on an N x N bitmap, written as a PBM file
+// to standard output. With the 256-bit registers of an x86-64 processor (AVX): the eight points of a
+// byte are followed together, four in each of two registers.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// inside — which of the eight points (`cr0`, `ci`) and (`cr1`, `ci`) stay in the set for 50 steps: one
+// bit each, the first point of `cr0` in bit 7. A point that left never comes back, so the points are
+// looked at only every five steps, and the work stops when all the eight have left.
+int inside(const x86.__m256d cr0, const x86.__m256d cr1, const x86.__m256d ci) {
+    const x86.__m256d limit = x86._mm256_set1_pd(4.0)
+    x86.__m256d zr0 = x86._mm256_setzero_pd()
+    x86.__m256d zi0 = x86._mm256_setzero_pd()
+    x86.__m256d tr0 = x86._mm256_setzero_pd()
+    x86.__m256d ti0 = x86._mm256_setzero_pd()
+    x86.__m256d zr1 = x86._mm256_setzero_pd()
+    x86.__m256d zi1 = x86._mm256_setzero_pd()
+    x86.__m256d tr1 = x86._mm256_setzero_pd()
+    x86.__m256d ti1 = x86._mm256_setzero_pd()
+    int bits = 255
+    for int block = 0; block < 10 && bits != 0; block++ {
+        for int i = 0; i < 5; i++ {
+            const x86.__m256d m0 = x86._mm256_mul_pd(zr0, zi0)
+            const x86.__m256d m1 = x86._mm256_mul_pd(zr1, zi1)
+            zi0 = x86._mm256_add_pd(x86._mm256_add_pd(m0, m0), ci)
+            zi1 = x86._mm256_add_pd(x86._mm256_add_pd(m1, m1), ci)
+            zr0 = x86._mm256_add_pd(x86._mm256_sub_pd(tr0, ti0), cr0)
+            zr1 = x86._mm256_add_pd(x86._mm256_sub_pd(tr1, ti1), cr1)
+            tr0 = x86._mm256_mul_pd(zr0, zr0)
+            tr1 = x86._mm256_mul_pd(zr1, zr1)
+            ti0 = x86._mm256_mul_pd(zi0, zi0)
+            ti1 = x86._mm256_mul_pd(zi1, zi1)
+        }
+        const x86.__m256d in0 = x86._mm256_cmp_pd(x86._mm256_add_pd(tr0, ti0), limit, 18)
+        const x86.__m256d in1 = x86._mm256_cmp_pd(x86._mm256_add_pd(tr1, ti1), limit, 18)
+        bits = (x86._mm256_movemask_pd(in0) << 4) | x86._mm256_movemask_pd(in1)
+    }
+    return bits
+}
+
+void main() {
+    List<string> args = env.argsGet()
+    int n = str.toInt(args.get(1))
+    delete args
+    Writer out = io.stdout()
+    io.writeString(out, "P4\n{n} {n}\n")
+    int rowBytes = (n + 7) / 8
+    // The real part of every point of a row, and of the points that fill the last byte.
+    double[rowBytes * 8] cr
+    for int x = 0; x < rowBytes * 8; x++ {
+        cr[x] = 2.0 * (double)x / (double)n - 1.5
+    }
+    // The bits of the last byte that are points of the row.
+    int last = 255
+    if n % 8 != 0 {
+        last = (255 << (8 - n % 8)) & 255
+    }
+    Buf row = new Buf()
+    row.ptr = mem.alloc(rowBytes)
+    row.cap = (ulong)rowBytes
+    row.size = (ulong)rowBytes
+    for int y = 0; y < n; y++ {
+        const x86.__m256d ci = x86._mm256_set1_pd(2.0 * (double)y / (double)n - 1.0)
+        for int at = 0; at < rowBytes; at++ {
+            const int x = at * 8
+            const x86.__m256d cr0 = x86._mm256_set_pd(cr[x], cr[x + 1], cr[x + 2], cr[x + 3])
+            const x86.__m256d cr1 = x86._mm256_set_pd(cr[x + 4], cr[x + 5], cr[x + 6], cr[x + 7])
+            int bits = inside(cr0, cr1, ci)
+            if at == rowBytes - 1 {
+                bits = bits & last
+            }
+            mem.writeByte(row.ptr, at, (byte)bits)
+        }
+        out.write(row, row.size)
+    }
+    out.flush()
+    mem.free(row.ptr, rowBytes)
+    delete out
+}

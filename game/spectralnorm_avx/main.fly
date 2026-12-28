@@ -1,0 +1,106 @@
+import fly.arch.x86
+import fly.data.List
+import fly.math
+import fly.os.env
+import fly.os.io
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// spectral-norm — the Benchmarks Game program: the spectral norm of an infinite matrix, by the power
+// method on its N x N corner. With the 256-bit registers of an x86-64 processor (AVX): four entries of
+// the matrix are computed, and four products added, at once.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// a — the entry (i, j) of the matrix
+double a(const int i, const int j) {
+    int ij = i + j
+    return 1.0 / (double)(ij * (ij + 1) / 2 + i + 1)
+}
+
+// total — the sum of the four numbers of `s`
+double total(const x86.__m256d s) {
+    const x86.__m128d two = x86._mm_add_pd(x86._mm256_castpd256_pd128(s), x86._mm256_extractf128_pd(s, 1))
+    return x86._mm_cvtsd_f64(x86._mm_add_pd(two, x86._mm_unpackhi_pd(two, two)))
+}
+
+// multiplyAv — av = A v. The entries (i, j)…(i, j + 3) are 1 / (ij (ij + 1) / 2 + i + 1) with
+// ij = i + j…i + j + 3: whole numbers a double holds exactly.
+void multiplyAv(const int n, const double[] v, const double[] av) {
+    const x86.__m256d one = x86._mm256_set1_pd(1.0)
+    const x86.__m256d half = x86._mm256_set1_pd(0.5)
+    const x86.__m256d four = x86._mm256_set1_pd(4.0)
+    const int whole = n - n % 4
+    for int i = 0; i < n; i++ {
+        const x86.__m256d row = x86._mm256_set1_pd((double)(i + 1))
+        x86.__m256d ij = x86._mm256_set_pd((double)(i + 3), (double)(i + 2), (double)(i + 1), (double)i)
+        x86.__m256d sums = x86._mm256_setzero_pd()
+        for int j = 0; j < whole; j = j + 4 {
+            const x86.__m256d below = x86._mm256_add_pd(x86._mm256_mul_pd(x86._mm256_mul_pd(ij,
+                    x86._mm256_add_pd(ij, one)), half), row)
+            const x86.__m256d part = x86._mm256_set_pd(v[j + 3], v[j + 2], v[j + 1], v[j])
+            sums = x86._mm256_add_pd(sums, x86._mm256_div_pd(part, below))
+            ij = x86._mm256_add_pd(ij, four)
+        }
+        double sum = total(sums)
+        for int j = whole; j < n; j++ {
+            sum = sum + a(i, j) * v[j]
+        }
+        av[i] = sum
+    }
+}
+
+// multiplyAtv — atv = transpose(A) v. The entries (j, i)…(j + 3, i) are 1 / (ij (ij + 1) / 2 + j + 1)…
+// 1 / (ij (ij + 1) / 2 + j + 4).
+void multiplyAtv(const int n, const double[] v, const double[] atv) {
+    const x86.__m256d one = x86._mm256_set1_pd(1.0)
+    const x86.__m256d half = x86._mm256_set1_pd(0.5)
+    const x86.__m256d four = x86._mm256_set1_pd(4.0)
+    const int whole = n - n % 4
+    for int i = 0; i < n; i++ {
+        x86.__m256d ij = x86._mm256_set_pd((double)(i + 3), (double)(i + 2), (double)(i + 1), (double)i)
+        x86.__m256d row = x86._mm256_set_pd(4.0, 3.0, 2.0, 1.0)
+        x86.__m256d sums = x86._mm256_setzero_pd()
+        for int j = 0; j < whole; j = j + 4 {
+            const x86.__m256d below = x86._mm256_add_pd(x86._mm256_mul_pd(x86._mm256_mul_pd(ij,
+                    x86._mm256_add_pd(ij, one)), half), row)
+            const x86.__m256d part = x86._mm256_set_pd(v[j + 3], v[j + 2], v[j + 1], v[j])
+            sums = x86._mm256_add_pd(sums, x86._mm256_div_pd(part, below))
+            ij = x86._mm256_add_pd(ij, four)
+            row = x86._mm256_add_pd(row, four)
+        }
+        double sum = total(sums)
+        for int j = whole; j < n; j++ {
+            sum = sum + a(j, i) * v[j]
+        }
+        atv[i] = sum
+    }
+}
+
+// multiplyAtAv — out = transpose(A) A v, through tmp
+void multiplyAtAv(const int n, const double[] v, const double[] tmp, const double[] out) {
+    multiplyAv(n, v, tmp)
+    multiplyAtv(n, tmp, out)
+}
+
+void main() {
+    List<string> args = env.argsGet()
+    int n = str.toInt(args.get(1))
+    delete args
+    double[n] u
+    double[n] v
+    double[n] tmp
+    for int i = 0; i < n; i++ {
+        u[i] = 1.0
+    }
+    for int i = 0; i < 10; i++ {
+        multiplyAtAv(n, u, tmp, v)
+        multiplyAtAv(n, v, tmp, u)
+    }
+    double vBv = 0.0
+    double vv = 0.0
+    for int i = 0; i < n; i++ {
+        vBv = vBv + u[i] * v[i]
+        vv = vv + v[i] * v[i]
+    }
+    io.printLn("{math.sqrt(vBv / vv):.9}")
+}

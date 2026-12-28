@@ -6,7 +6,8 @@ import fly.str
 
 // ─────────────────────────────────────────────────────────────────────────────
 // spectral-norm — the Benchmarks Game program: the spectral norm of an infinite matrix, by the power
-// method on its N x N corner.
+// method on its N x N corner. Two terms of a sum share one division, the slow operation:
+// x / p + y / q is (x q + y p) / (p q).
 // ─────────────────────────────────────────────────────────────────────────────
 
 // a — the entry (i, j) of the matrix
@@ -15,11 +16,30 @@ double a(const int i, const int j) {
     return 1.0 / (double)(ij * (ij + 1) / 2 + i + 1)
 }
 
+// below — what the entry (i, j) is one over, for ij = i + j: a whole number a double holds exactly
+double below(const double ij, const double row) {
+    return ij * (ij + 1.0) * 0.5 + row
+}
+
 // multiplyAv — av = A v
 void multiplyAv(const int n, const double[] v, const double[] av) {
+    const int whole = n - n % 4
     for int i = 0; i < n; i++ {
-        double sum = 0.0
-        for int j = 0; j < n; j++ {
+        const double row = (double)(i + 1)
+        double ij = (double)i
+        double even = 0.0
+        double odd = 0.0
+        for int j = 0; j < whole; j = j + 4 {
+            const double p0 = below(ij, row)
+            const double p1 = below(ij + 1.0, row)
+            const double p2 = below(ij + 2.0, row)
+            const double p3 = below(ij + 3.0, row)
+            even = even + (v[j] * p1 + v[j + 1] * p0) / (p0 * p1)
+            odd = odd + (v[j + 2] * p3 + v[j + 3] * p2) / (p2 * p3)
+            ij = ij + 4.0
+        }
+        double sum = even + odd
+        for int j = whole; j < n; j++ {
             sum = sum + a(i, j) * v[j]
         }
         av[i] = sum
@@ -28,9 +48,24 @@ void multiplyAv(const int n, const double[] v, const double[] av) {
 
 // multiplyAtv — atv = transpose(A) v
 void multiplyAtv(const int n, const double[] v, const double[] atv) {
+    const int whole = n - n % 4
     for int i = 0; i < n; i++ {
-        double sum = 0.0
-        for int j = 0; j < n; j++ {
+        double ij = (double)i
+        double row = 1.0
+        double even = 0.0
+        double odd = 0.0
+        for int j = 0; j < whole; j = j + 4 {
+            const double p0 = below(ij, row)
+            const double p1 = below(ij + 1.0, row + 1.0)
+            const double p2 = below(ij + 2.0, row + 2.0)
+            const double p3 = below(ij + 3.0, row + 3.0)
+            even = even + (v[j] * p1 + v[j + 1] * p0) / (p0 * p1)
+            odd = odd + (v[j + 2] * p3 + v[j + 3] * p2) / (p2 * p3)
+            ij = ij + 4.0
+            row = row + 4.0
+        }
+        double sum = even + odd
+        for int j = whole; j < n; j++ {
             sum = sum + a(j, i) * v[j]
         }
         atv[i] = sum

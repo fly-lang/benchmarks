@@ -58,11 +58,14 @@ void main() {
     int i = 0
     while i < n {
         int held = 0
-        while i < n && held < 60 {
+        while held < 60 {
             s = x86._mm_shuffle_epi8(s, turn[i])
             if c[i] >= i {
                 c[i] = 0
                 i++
+                if i >= n {
+                    break
+                }
                 continue
             }
             c[i] = c[i] + 1
@@ -90,8 +93,8 @@ void main() {
             x86.__m128i p2 = waiting[k + 1]
             int f1 = 0
             int f2 = 0
-            int t1 = starts[k]
-            int t2 = starts[k + 1]
+            int t1 = starts[k] & 15
+            int t2 = starts[k + 1] & 15
             while t1 != 0 && t2 != 0 {
                 p1 = x86._mm_shuffle_epi8(p1, flip[t1])
                 p2 = x86._mm_shuffle_epi8(p2, flip[t2])
@@ -122,7 +125,7 @@ void main() {
         while k < held {
             x86.__m128i p = waiting[k]
             int f = 0
-            int t = starts[k]
+            int t = starts[k] & 15
             while t != 0 {
                 p = x86._mm_shuffle_epi8(p, flip[t])
                 t = first(p)

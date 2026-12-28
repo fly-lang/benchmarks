@@ -8,8 +8,110 @@ import fly.str
 
 // ─────────────────────────────────────────────────────────────────────────────
 // mandelbrot — the Benchmarks Game program: the Mandelbrot set on an N x N bitmap, written as a PBM file
-// to standard output.
+// to standard output. The eight points of a byte are followed together.
 // ─────────────────────────────────────────────────────────────────────────────
+
+// inside — which of the eight points (`cr0`…`cr7`, `ci`) stay in the set for 50 steps: one bit each, the
+// first point in bit 7. A point that left never comes back, so the points are looked at only every five
+// steps, and the work stops when all the eight have left.
+int inside(const double cr0, const double cr1, const double cr2, const double cr3,
+        const double cr4, const double cr5, const double cr6, const double cr7, const double ci) {
+    double zr0 = 0.0
+    double zi0 = 0.0
+    double tr0 = 0.0
+    double ti0 = 0.0
+    double zr1 = 0.0
+    double zi1 = 0.0
+    double tr1 = 0.0
+    double ti1 = 0.0
+    double zr2 = 0.0
+    double zi2 = 0.0
+    double tr2 = 0.0
+    double ti2 = 0.0
+    double zr3 = 0.0
+    double zi3 = 0.0
+    double tr3 = 0.0
+    double ti3 = 0.0
+    double zr4 = 0.0
+    double zi4 = 0.0
+    double tr4 = 0.0
+    double ti4 = 0.0
+    double zr5 = 0.0
+    double zi5 = 0.0
+    double tr5 = 0.0
+    double ti5 = 0.0
+    double zr6 = 0.0
+    double zi6 = 0.0
+    double tr6 = 0.0
+    double ti6 = 0.0
+    double zr7 = 0.0
+    double zi7 = 0.0
+    double tr7 = 0.0
+    double ti7 = 0.0
+    int bits = 255
+    for int block = 0; block < 10 && bits != 0; block++ {
+        for int i = 0; i < 5; i++ {
+            zi0 = 2.0 * zr0 * zi0 + ci
+            zi1 = 2.0 * zr1 * zi1 + ci
+            zi2 = 2.0 * zr2 * zi2 + ci
+            zi3 = 2.0 * zr3 * zi3 + ci
+            zi4 = 2.0 * zr4 * zi4 + ci
+            zi5 = 2.0 * zr5 * zi5 + ci
+            zi6 = 2.0 * zr6 * zi6 + ci
+            zi7 = 2.0 * zr7 * zi7 + ci
+            zr0 = tr0 - ti0 + cr0
+            zr1 = tr1 - ti1 + cr1
+            zr2 = tr2 - ti2 + cr2
+            zr3 = tr3 - ti3 + cr3
+            zr4 = tr4 - ti4 + cr4
+            zr5 = tr5 - ti5 + cr5
+            zr6 = tr6 - ti6 + cr6
+            zr7 = tr7 - ti7 + cr7
+            tr0 = zr0 * zr0
+            tr1 = zr1 * zr1
+            tr2 = zr2 * zr2
+            tr3 = zr3 * zr3
+            tr4 = zr4 * zr4
+            tr5 = zr5 * zr5
+            tr6 = zr6 * zr6
+            tr7 = zr7 * zr7
+            ti0 = zi0 * zi0
+            ti1 = zi1 * zi1
+            ti2 = zi2 * zi2
+            ti3 = zi3 * zi3
+            ti4 = zi4 * zi4
+            ti5 = zi5 * zi5
+            ti6 = zi6 * zi6
+            ti7 = zi7 * zi7
+        }
+        bits = 0
+        if tr0 + ti0 <= 4.0 {
+            bits = bits | 128
+        }
+        if tr1 + ti1 <= 4.0 {
+            bits = bits | 64
+        }
+        if tr2 + ti2 <= 4.0 {
+            bits = bits | 32
+        }
+        if tr3 + ti3 <= 4.0 {
+            bits = bits | 16
+        }
+        if tr4 + ti4 <= 4.0 {
+            bits = bits | 8
+        }
+        if tr5 + ti5 <= 4.0 {
+            bits = bits | 4
+        }
+        if tr6 + ti6 <= 4.0 {
+            bits = bits | 2
+        }
+        if tr7 + ti7 <= 4.0 {
+            bits = bits | 1
+        }
+    }
+    return bits
+}
 
 void main() {
     List<string> args = env.argsGet()
@@ -18,44 +120,29 @@ void main() {
     Writer out = io.stdout()
     io.writeString(out, "P4\n{n} {n}\n")
     int rowBytes = (n + 7) / 8
+    // The real part of every point of a row, and of the points that fill the last byte.
+    double[rowBytes * 8] cr
+    for int x = 0; x < rowBytes * 8; x++ {
+        cr[x] = 2.0 * (double)x / (double)n - 1.5
+    }
+    // The bits of the last byte that are points of the row.
+    int last = 255
+    if n % 8 != 0 {
+        last = (255 << (8 - n % 8)) & 255
+    }
     Buf row = new Buf()
     row.ptr = mem.alloc(rowBytes)
     row.cap = (ulong)rowBytes
     row.size = (ulong)rowBytes
     for int y = 0; y < n; y++ {
-        double ci = 2.0 * (double)y / (double)n - 1.0
-        int acc = 0
-        int bits = 0
-        int at = 0
-        for int x = 0; x < n; x++ {
-            double cr = 2.0 * (double)x / (double)n - 1.5
-            double zr = 0.0
-            double zi = 0.0
-            double tr = 0.0
-            double ti = 0.0
-            for int i = 0; i < 50 && tr + ti <= 4.0; i++ {
-                zi = 2.0 * zr * zi + ci
-                zr = tr - ti + cr
-                tr = zr * zr
-                ti = zi * zi
+        const double ci = 2.0 * (double)y / (double)n - 1.0
+        for int at = 0; at < rowBytes; at++ {
+            const int x = at * 8
+            int bits = inside(cr[x], cr[x + 1], cr[x + 2], cr[x + 3], cr[x + 4], cr[x + 5], cr[x + 6], cr[x + 7], ci)
+            if at == rowBytes - 1 {
+                bits = bits & last
             }
-            acc = acc << 1
-            if tr + ti <= 4.0 {
-                acc = acc | 1
-            }
-            bits++
-            if bits == 8 {
-                mem.writeByte(row.ptr, at, (byte)acc)
-                at++
-                acc = 0
-                bits = 0
-            } elsif x == n - 1 {
-                acc = acc << (8 - n % 8)
-                mem.writeByte(row.ptr, at, (byte)acc)
-                at++
-                acc = 0
-                bits = 0
-            }
+            mem.writeByte(row.ptr, at, (byte)bits)
         }
         out.write(row, row.size)
     }

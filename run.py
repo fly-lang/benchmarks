@@ -438,6 +438,22 @@ def measure_core(args, tools, build, large=False):
             "mismatches": mismatches, "languages": describe_all(tools, langs), "results": results}
 
 
+def build_arch(tools, root, stage, env):
+    """The module of this machine's processor, fly.arch.<family>, into the stage just built: it has
+    a manifest of its own, which `fly build` at the root does not read, and the suites of the
+    compiler have programs that import it. Outside the measured time. A Fly older than the module
+    has no such directory, and nothing is built."""
+    family = "x86" if platform.machine().lower() in ("x86_64", "amd64") else "aarch64"
+    for where in (root / "arch" / family, root / "std" / "arch" / family):
+        if (where / "Manifest.fly").exists():
+            res = subprocess.run([str(Path(tools.fly).resolve()), "build", "--profile", "dist",
+                                  "--out-dir", str(stage)], cwd=where, env=env, capture_output=True, text=True)
+            if res.returncode != 0:
+                sys.exit(f"error: fly build of {where} exited with {res.returncode}:\n"
+                         f"{(res.stdout + res.stderr)[-3000:]}")
+            return
+
+
 def measure_self(args, tools):
     """Fly at work on its own sources (--fly-source: a checkout of fly-lang/fly at the commit of
     the measured fly, after its stage 0): the measured fly builds the whole of Fly, as stage 2 of
@@ -477,7 +493,10 @@ def measure_self(args, tools):
                     text = log.read_text(encoding="utf-8", errors="replace")
                     lines = [ln for ln in text.splitlines() if "error" in ln.lower()]
                     print(f"── {log.name}\n" + "\n".join(lines[:40]), file=sys.stderr)
-                sys.exit(f"error: {name} exited with {code}:\n{out[:3000]}")
+                # The end of what it printed: the script of the suites names there the ones that failed.
+                sys.exit(f"error: {name} exited with {code}:\n{out[-3000:]}")
+            if name == "build":
+                build_arch(tools, root, stage, env)
             samples[name].append((rnd, seconds, None if windows else peak))
     results = {}
     worst = 0.0

@@ -60,6 +60,9 @@ def figures(folder):
         for name, row in suite.get("results", {}).items():
             if "fly" in row and "c" in row:
                 put(f"{system}: {row.get('title', name)}, Fly ÷ C", row["fly"]["seconds"] / row["c"]["seconds"], suite)
+            if "fly" in row and "cpp" in row:
+                put(f"{system}: {row.get('title', name)}, Fly ÷ C++ (Benchmarks Game)",
+                    row["fly"]["seconds"] / row["cpp"]["seconds"], suite)
         suite = data.get("self", {})
         for name, row in suite.get("results", {}).items():
             put(f"{system}: {row.get('title', name)}, seconds", row["seconds"], suite)

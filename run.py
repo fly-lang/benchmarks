@@ -34,12 +34,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 CASES = ["list", "map", "strings", "objects"]
 LANGUAGES = ["fly", "cpp", "rust", "go", "swift", "java", "python"]
-NATIVE = ["fly", "cpp", "rust", "go", "swift"]
-# The larger programs, in large/: each in Fly, C++, Rust, Go and Java.
+NATIVE = ["fly", "c", "cpp", "rust", "go", "swift"]
+# The larger programs, in large/: each in Fly, C, C++, Rust, Go and Java.
 LARGE = ["words", "rows"]
 # The rows of the file that `rows` reads (the One Billion Row Challenge has 1 000 000 000).
 ROWS = 20000000
-LARGE_LANGUAGES = ["fly", "cpp", "rust", "go", "java"]
+LARGE_LANGUAGES = ["fly", "c", "cpp", "rust", "go", "java"]
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -161,6 +161,8 @@ class Toolchains:
         self.rustc = args.rustc
         self.swiftc = args.swiftc
         self.msvc = Path(self.cxx).stem.lower() == "cl"
+        # The C compiler that goes with the C++ one: gcc with g++, clang with clang++, cl with cl.
+        self.cc = {"g++": "gcc", "clang++": "clang"}.get(Path(self.cxx).name, self.cxx)
         self.label = args.fly_label
 
     def fly_version(self, fly):
@@ -180,6 +182,12 @@ class Toolchains:
                 version = (res.stderr.splitlines() or [""])[0].strip()
                 return "C++", version, "/O2 /EHsc"
             return "C++", first_line([self.cxx, "--version"]), "-O2 -std=c++17 -pthread"
+        if lang == "c":
+            if self.msvc:
+                res = subprocess.run([self.cxx], capture_output=True, text=True)
+                version = (res.stderr.splitlines() or [""])[0].strip()
+                return "C", version, "/O2 /std:c17"
+            return "C", first_line([self.cc, "--version"]), "-O2 -std=c11 -pthread"
         if lang == "rust":
             return "Rust", first_line([self.rustc, "--version"]), "rustc -O (opt-level 2: no overflow check)"
         if lang == "go":
@@ -208,6 +216,15 @@ class Toolchains:
                        f"/Fe:{exe}", f"/Fo:{out}\\"])
             else:
                 check([self.cxx, "-O2", "-std=c++17", "-pthread", "-o", str(exe), str(src / "main.cpp")])
+            return [str(exe)], exe
+        if lang == "c":
+            exe = out / (case + EXE)
+            include = ROOT / "large" / "include"
+            if self.msvc:
+                check([self.cxx, "/nologo", "/O2", "/std:c17", "/utf-8", f"/I{include}", str(src / "main.c"),
+                       f"/Fe:{exe}", f"/Fo:{out}\\"])
+            else:
+                check([self.cc, "-O2", "-std=c11", "-pthread", f"-I{include}", "-o", str(exe), str(src / "main.c")])
             return [str(exe)], exe
         if lang == "rust":
             exe = out / (case + EXE)
@@ -384,7 +401,9 @@ def measure_core(args, tools, build, large=False):
         langs.remove("swift")           # Swift is measured on macOS only
     cases = [c for c in CASES if c in args.cases]
     if large:
-        langs = [lang for lang in LARGE_LANGUAGES if lang in args.languages]
+        # C comes with C++: the same compiler builds both.
+        langs = [lang for lang in LARGE_LANGUAGES
+                 if lang in args.languages or (lang == "c" and "cpp" in args.languages)]
         cases = LARGE
 
     commands = {}

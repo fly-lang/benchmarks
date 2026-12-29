@@ -4,7 +4,7 @@ How fast [Fly](https://flylang.org) programs are, in five suites:
 
 - **Fly against other languages**: four programs of this repository, the same in Fly, C++, Rust, Go, Java and
   Python, and Swift on macOS;
-- **larger programs**: programs that do several things at once, the same in Fly, C++, Rust, Go and Java;
+- **larger programs**: programs that do several things at once, the same in Fly, C, C++, Rust, Go and Java;
 - **Fly on its own sources**: the compiler building the whole of Fly and running its suites, compared from
   one version of Fly to the next;
 - **the Benchmarks Game**: its programs written in Fly, beside the C, C++, Rust and Java programs of the Benchmarks Game,
@@ -43,7 +43,7 @@ Each folder holds the same program in every language: `main.fly`, `main.cpp`, `m
 ## Larger programs
 
 The programs above are one loop or one data structure each, on one thread. [`large/`](large) holds programs
-that do several things at once, each in Fly, C++, Rust, Go and Java (`main.fly`, `main.cpp`, `main.rs`,
+that do several things at once, each in Fly, C, C++, Rust, Go and Java (`main.fly`, `main.c`, `main.cpp`, `main.rs`,
 `main.go`, `Main.java`), under the same three rules: same input, same line printed, the usual way of each
 language with nothing but its standard library.
 

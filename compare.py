@@ -14,11 +14,14 @@ with the measures made on the same processor, and with a wider margin (25%).
 
 The runners are not one kind of machine, and Fly over C++ in one program differs by a tenth between
 two processors (the same build: map 1.02 on one, 0.90 on another). So a figure is compared with the
-measures before it made on the same processor, when there are three; else with all of them.
+last five measures made on the same processor, when there are at least three: more than 15% above
+their median is a regression. Else it is compared with the measures on every processor, and is a
+regression only when it is more than 15% above the highest of them: above their median it may be
+the processor and not Fly.
 
-A figure more than 15% above the median of those measures is a regression: the table goes to
-standard output as Markdown and the exit code is 3. With fewer than three measures before, the
-table is written and nothing is judged.
+With a regression the exit code is 3; the table goes to standard output as Markdown. With fewer
+than three measures before, the table is written and nothing is judged. The folders BEFORE are
+given from the oldest to the newest.
 """
 import json
 import math
@@ -26,9 +29,10 @@ import os
 import statistics
 import sys
 
-WORSE = 1.15        # a figure this many times the median is a regression
+WORSE = 1.15        # a figure this many times the ones before is a regression
 WORSE_TIME = 1.25   # the same for a time, which the load of the runner moves more than a ratio
 ENOUGH = 3          # measures needed before one is judged
+LAST = 5            # measures on the same processor a figure is compared with
 
 
 def figures(folder):
@@ -77,12 +81,13 @@ def main():
         sys.exit(f"error: no tables in {sys.argv[1]}")
     lines = ["## Against the measures before", "",
              f"{len(before)} measure(s) before this one. A figure more than {round((WORSE - 1) * 100)}% above "
-             f"their median is a regression ({round((WORSE_TIME - 1) * 100)}% for a time); fewer than {ENOUGH} "
-             "are not enough to judge.", "",
+             f"the median of the same processor is a regression ({round((WORSE_TIME - 1) * 100)}% for a time); with "
+             f"fewer than {ENOUGH} of those, above the highest of every processor. Fewer than {ENOUGH} in all are "
+             "not enough to judge.", "",
              "| Figure | Now | Median before | Of | Change | | Processor |", "|---|---:|---:|---|---:|---|---|"]
     worse = []
     for name in sorted(now):
-        past = [b[name] for b, c in before if name in b and c.get(name) == cpus[name]]
+        past = [b[name] for b, c in before if name in b and c.get(name) == cpus[name]][-LAST:]
         of = "the same processor"
         time = name.endswith(", seconds")
         limit = WORSE_TIME if time else WORSE
@@ -93,9 +98,10 @@ def main():
             lines.append(f"| {name} | {now[name]:.2f} | | | | new | {cpus[name]} |")
             continue
         median = statistics.median(past)
+        base = median if of == "the same processor" else max(past)
         change = (now[name] / median - 1) * 100
         mark = ""
-        if len(past) >= ENOUGH and now[name] > median * limit:
+        if len(past) >= ENOUGH and now[name] > base * limit:
             mark = "**slower**"
             worse.append(name)
         lines.append(f"| {name} | {now[name]:.2f} | {median:.2f} | {len(past)} on {of} | {change:+.0f}% | {mark} | "

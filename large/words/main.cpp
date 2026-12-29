@@ -3,12 +3,14 @@
 // The main thread sends the number of each text on a queue of 16 places. A worker takes a number,
 // builds that text by appending, splits it into lines and words and counts them in a map of its
 // own; when the queue is closed it adds its map to the shared one, under a mutex.
+#include <charconv>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <iostream>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -60,31 +62,38 @@ static std::string buildText(int index) {
             if (w > 0) {
                 text += " ";
             }
-            text += "w" + std::to_string(x % 200000);
+            // the word is written in place: no temporary strings
+            char word[24] = "w";
+            text.append(word, std::to_chars(word + 1, word + sizeof word, x % 200000).ptr);
         }
         text += "\n";
     }
     return text;
 }
 
-static std::vector<std::string> split(const std::string &s, char sep) {
-    std::vector<std::string> parts;
-    size_t start = 0;
-    for (size_t end = s.find(sep); end != std::string::npos; end = s.find(sep, start)) {
-        parts.push_back(s.substr(start, end - start));
-        start = end + 1;
-    }
-    parts.push_back(s.substr(start));
-    return parts;
-}
-
+// The words of `text` added to `counts`: lines and words are views of the text, nothing is
+// copied but the key of a word the map does not have yet.
 static void countText(const std::string &text, std::unordered_map<std::string, int> &counts) {
-    for (const std::string &line : split(text, '\n')) {
+    const std::string_view whole = text;
+    size_t lineStart = 0;
+    while (lineStart <= whole.size()) {
+        size_t lineEnd = whole.find('\n', lineStart);
+        if (lineEnd == std::string_view::npos) {
+            lineEnd = whole.size();
+        }
+        const std::string_view line = whole.substr(lineStart, lineEnd - lineStart);
+        lineStart = lineEnd + 1;
         if (line.empty()) {
             continue;
         }
-        for (const std::string &word : split(line, ' ')) {
-            counts[word]++;
+        size_t start = 0;
+        while (start <= line.size()) {
+            size_t end = line.find(' ', start);
+            if (end == std::string_view::npos) {
+                end = line.size();
+            }
+            counts[std::string(line.substr(start, end - start))]++;
+            start = end + 1;
         }
     }
 }

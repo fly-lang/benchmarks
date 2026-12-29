@@ -1,4 +1,5 @@
 // map — 2 000 000 words counted in an unordered_map.
+#include <charconv>
 #include <cstdint>
 #include <iostream>
 #include <string>
@@ -10,8 +11,10 @@ int main() {
     int64_t x = 42;
     for (int i = 0; i < n; i++) {
         x = x * 48271 % 2147483647;
-        std::string word = "w" + std::to_string(x % 100000);
-        counts[word]++;
+        // the word is written in place: no temporary strings
+        char word[24] = "w";
+        const char *end = std::to_chars(word + 1, word + sizeof word, x % 100000).ptr;
+        counts[std::string(word, end)]++;
     }
     int64_t squares = 0;
     for (const auto &e : counts) {

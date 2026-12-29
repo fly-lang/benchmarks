@@ -7,6 +7,7 @@
 int main() {
     const int n = 5000000;
     std::vector<int> xs;
+    xs.reserve(n);
     int64_t x = 42;
     for (int i = 0; i < n; i++) {
         x = x * 48271 % 2147483647;

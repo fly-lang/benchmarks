@@ -8,10 +8,12 @@
 // kept in tenths, as an integer, so every language computes the same mean.
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -24,21 +26,72 @@ struct Stats {
 };
 
 // "-12.3" is -123.
-static int parseTenths(const std::string &line, size_t at) {
-    size_t i = at;
+static int parseTenths(std::string_view text) {
+    size_t i = 0;
     bool negative = false;
-    if (line[i] == '-') {
+    if (text[i] == '-') {
         negative = true;
         i++;
     }
     int value = 0;
-    for (; i < line.size(); i++) {
-        if (line[i] != '.') {
-            value = value * 10 + (line[i] - '0');
+    for (; i < text.size(); i++) {
+        if (text[i] != '.') {
+            value = value * 10 + (text[i] - '0');
         }
     }
     return negative ? -value : value;
 }
+
+// The lines of a file, read through a buffer of 1 MiB: a line is a view of the buffer, found with
+// memchr, and holds until the next one is asked. (std::getline copies each line, and in some
+// libraries reads it one character at a time.)
+class Lines {
+public:
+    Lines(const std::string &path, int64_t from) : buffer(1 << 20), in(path, std::ios::binary) {
+        in.seekg(from);
+    }
+
+    // The next line without its '\n', and the bytes it took in the file; false at the end.
+    bool next(std::string_view &line, int64_t &taken) {
+        for (;;) {
+            const char *start = buffer.data() + pos;
+            const char *nl = static_cast<const char *>(std::memchr(start, '\n', len - pos));
+            if (nl != nullptr) {
+                line = std::string_view(start, static_cast<size_t>(nl - start));
+                taken = static_cast<int64_t>(line.size()) + 1;
+                pos += line.size() + 1;
+                return true;
+            }
+            // no end of line in what is left: move it to the front and read more
+            std::memmove(buffer.data(), start, len - pos);
+            len -= pos;
+            pos = 0;
+            if (len == buffer.size() || !in) {
+                break;
+            }
+            in.read(buffer.data() + len, static_cast<std::streamsize>(buffer.size() - len));
+            const size_t got = static_cast<size_t>(in.gcount());
+            if (got == 0) {
+                break;
+            }
+            len += got;
+        }
+        if (len == 0) {
+            return false;
+        }
+        // the last line of the file, without a '\n'
+        line = std::string_view(buffer.data(), len);
+        taken = static_cast<int64_t>(len);
+        pos = len;
+        return true;
+    }
+
+private:
+    std::vector<char> buffer;
+    std::ifstream in;
+    size_t pos = 0;
+    size_t len = 0;
+};
 
 // -123 is "-12.3".
 static std::string formatTenths(int64_t tenths) {
@@ -53,23 +106,26 @@ static std::string formatTenths(int64_t tenths) {
 // The lines of the file that start in [start, end), added to stats.
 static void readPart(const std::string &path, int64_t start, int64_t end,
                      std::unordered_map<std::string, Stats> &stats) {
-    std::vector<char> buffer(1 << 20);
-    std::ifstream in;
-    in.rdbuf()->pubsetbuf(buffer.data(), buffer.size());
-    in.open(path, std::ios::binary);
+    Lines lines(path, start > 0 ? start - 1 : 0);
     int64_t pos = start;
-    std::string line;
+    std::string_view line;
+    int64_t taken = 0;
     if (start > 0) {
         // The line that holds the byte before start belongs to the part before.
-        in.seekg(start - 1);
-        std::getline(in, line);
-        pos = start - 1 + static_cast<int64_t>(line.size()) + 1;
+        if (!lines.next(line, taken)) {
+            return;
+        }
+        pos = start - 1 + taken;
     }
-    while (pos < end && std::getline(in, line)) {
-        pos += static_cast<int64_t>(line.size()) + 1;
-        size_t semi = line.find(';');
-        std::string name = line.substr(0, semi);
-        int tenths = parseTenths(line, semi + 1);
+    std::string name;
+    while (pos < end && lines.next(line, taken)) {
+        pos += taken;
+        const size_t semi = line.find(';');
+        if (semi == std::string_view::npos) {
+            continue;
+        }
+        name.assign(line.data(), semi);
+        const int tenths = parseTenths(line.substr(semi + 1));
         auto it = stats.find(name);
         if (it != stats.end()) {
             Stats &s = it->second;
@@ -78,7 +134,7 @@ static void readPart(const std::string &path, int64_t start, int64_t end,
             s.sum += tenths;
             s.count++;
         } else {
-            stats.emplace(std::move(name), Stats{tenths, tenths, tenths, 1});
+            stats.emplace(name, Stats{tenths, tenths, tenths, 1});
         }
     }
 }

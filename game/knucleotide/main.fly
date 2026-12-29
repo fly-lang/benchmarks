@@ -11,18 +11,11 @@ import fly.str
 // Each piece is the key of the table as a number, two bits a letter.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// code — the two bits of a letter: A 0, C 1, G 2, T 3
+// code — the two bits of a letter: A 0, C 1, G 2, T 3. Bits 1 and 2 of the letter tell the four apart
+// (A 0, C 1, T 2, G 3), in upper and lower case, and pick the code out of a constant: no jump, where a
+// chain of comparisons would guess wrong on one letter in four.
 int code(const byte b) {
-    if b == 97 || b == 65 {
-        return 0
-    }
-    if b == 99 || b == 67 {
-        return 1
-    }
-    if b == 103 || b == 71 {
-        return 2
-    }
-    return 3
+    return (180 >> ((((int)b >> 1) & 3) * 2)) & 3
 }
 
 // count — a table of the pieces of k letters of seq (len codes), by their number

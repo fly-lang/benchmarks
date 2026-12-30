@@ -180,7 +180,7 @@ class Toolchains:
             if self.msvc:
                 res = subprocess.run([self.cxx], capture_output=True, text=True)
                 version = (res.stderr.splitlines() or [""])[0].strip()
-                return "C++", version, "/O2 /EHsc"
+                return "C++", version, "/O2 /std:c++17 /EHsc"
             return "C++", first_line([self.cxx, "--version"]), "-O2 -std=c++17 -pthread"
         if lang == "c":
             if self.msvc:
@@ -212,7 +212,7 @@ class Toolchains:
         if lang == "cpp":
             exe = out / (case + EXE)
             if self.msvc:
-                check([self.cxx, "/nologo", "/O2", "/EHsc", "/utf-8", str(src / "main.cpp"),
+                check([self.cxx, "/nologo", "/O2", "/std:c++17", "/EHsc", "/utf-8", str(src / "main.cpp"),
                        f"/Fe:{exe}", f"/Fo:{out}\\"])
             else:
                 check([self.cxx, "-O2", "-std=c++17", "-pthread", "-o", str(exe), str(src / "main.cpp")])

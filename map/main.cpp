@@ -14,7 +14,7 @@ int main() {
         // the word is written in place: no temporary strings
         char word[24] = "w";
         const char *end = std::to_chars(word + 1, word + sizeof word, x % 100000).ptr;
-        counts[std::string(word, end)]++;
+        counts[std::string(word, static_cast<size_t>(end - word))]++;
     }
     int64_t squares = 0;
     for (const auto &e : counts) {

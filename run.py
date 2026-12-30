@@ -763,6 +763,7 @@ def kb(n):
 def table(data):
     machine = data["machine"]
     lines = [f"## {SYSTEM_TITLES.get(machine['system'], machine['system'])}", ""]
+    lines += overview_table(data)
     if "core" in data:
         lines += core_table(data["core"], data["margin_percent"])
     if "large" in data:
@@ -774,6 +775,44 @@ def table(data):
     if "awfy" in data:
         lines += awfy_table(data["awfy"], data["margin_percent"])
     return "\n".join(lines)
+
+
+def overview_table(data):
+    """Every program of the suites that compare languages on one page: the time of Fly over the time
+    of C, C++, Rust and Java, each measured on the same machine in the same run. The details are in
+    the table of each suite."""
+    others = [("c", "C"), ("cpp", "C++"), ("rust", "Rust"), ("java", "Java")]
+    groups = [("core", "one data structure"), ("large", "several threads"), ("game", "Benchmarks Game")]
+    rows = []
+    wins = {key: [0, 0] for key, _ in others}
+    for suite, group in groups:
+        for name, res in data.get(suite, {}).get("results", {}).items():
+            if "fly" not in res:
+                continue
+            fly = res["fly"]["seconds"]
+            cells = []
+            for key, _ in others:
+                if key not in res:
+                    cells.append("–")
+                    continue
+                ratio = fly / res[key]["seconds"]
+                wins[key][1] += 1
+                if ratio < 1.0:
+                    wins[key][0] += 1
+                cells.append(f"**{ratio:.2f}**" if ratio < 1.0 else f"{ratio:.2f}")
+            rows.append(f"| {res.get('title', name)} | {group} | {fly:.2f} s | " + " | ".join(cells) + " |")
+    if not rows:
+        return []
+    lines = ["### Fly against C, C++, Rust and Java", "",
+             "The time of Fly divided by the time of each language, program by program: below 1 (in bold) Fly "
+             "is faster. Every figure comes from the tables below, where the machines, the options and the "
+             "programs are said; the suites run on different machines, so compare along a row.", "",
+             "| Program | Suite | Fly | " + " | ".join(f"Fly ÷ {title}" for _, title in others) + " |",
+             "|---|---|---:|" + "---:|" * len(others)]
+    lines += rows
+    lines.append("| **Fly is faster in** | | | " +
+                 " | ".join(f"{w} of {n}" if n else "–" for w, n in (wins[key] for key, _ in others)) + " |")
+    return lines + [""]
 
 
 def machine_line(suite):

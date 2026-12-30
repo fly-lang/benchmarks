@@ -12,10 +12,10 @@ void main() {
     for int i = 0; i < n; i++ {
         x = x * 48271 % 2147483647
         string word = "w{x % 100000}"
-        bool found = false
-        int k = 0
-        found, k = counts.find(word)
-        counts.put(word, k + 1)
+        // one lookup for a word: the count it has, or 0, becomes one more
+        counts.update(word, (const int k) {
+            return k + 1
+        })
     }
     long squares = 0
     for e in counts {

@@ -15,21 +15,34 @@ void main() {
         x = x * 48271 % 2147483647
         text += "{i},{x % 1000000}\n"
     }
-    List<string> lines = str.split(text, "\n")
+    // a line is the place where it starts: nothing is copied
+    List<int> lines = new List<int>()
+    int start = 0
+    bool found = true
+    int end = 0
+    found, end = str.findFrom(text, "\n", start)
+    while found {
+        lines.add(start)
+        start = end + 1
+        found, end = str.findFrom(text, "\n", start)
+    }
+    lines.add(start)
+    const int size = str.len(text)
     int count = 0
     long sum = 0
-    for line in lines {
-        if str.len(line) == 0 {
+    for at in lines {
+        if at == size || str.byteAt(text, at) == 10 {
             continue
         }
-        bool found = false
-        int comma = 0
-        found, comma = str.find(line, ",")
-        long index = str.toLong(str.substring(line, 0, comma))
+        long index = 0
+        long number = 0
+        int next = 0
+        index, next = str.readLong(text, at)
         if index != count {
             fail 1, "line {count} reads {index}"
         }
-        sum = sum + str.toLong(str.substring(line, comma + 1, str.len(line)))
+        number, next = str.readLong(text, next + 1)
+        sum = sum + number
         count++
     }
     io.printLn("strings bytes={str.len(text)} lines={count} sum={sum}")

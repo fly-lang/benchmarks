@@ -32,12 +32,12 @@ string buildText(const int index) {
 
 // countText — the words of `text` added to `counts`.
 void countText(const string text, const Map<string, int> counts) {
-    List<string> lines = str.split(text, "\n")
+    List<string> lines = List.split(text, "\n")
     for line in lines {
         if str.len(line) == 0 {
             continue
         }
-        List<string> words = str.split(line, " ")
+        List<string> words = List.split(line, " ")
         for word in words {
             bool found = false
             int k = 0

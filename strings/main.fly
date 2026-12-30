@@ -15,7 +15,7 @@ void main() {
         x = x * 48271 % 2147483647
         text += "{i},{x % 1000000}\n"
     }
-    List<string> lines = str.split(text, "\n")
+    List<string> lines = List.split(text, "\n")
     int count = 0
     long sum = 0
     for line in lines {

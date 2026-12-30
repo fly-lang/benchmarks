@@ -594,7 +594,10 @@ def measure_game(args, tools, build):
     Rust and Java programs of the Benchmarks Game when they can be built here; every output must have the
     known SHA-256."""
     config = json.loads((ROOT / "game" / "cases.json").read_text(encoding="utf-8"))
-    cases = config["cases"]
+    # A case with "of" is a second Fly program of that case, written for the processors of "arch": it is
+    # measured only on those, beside the references of its case (their times are the ones measured there).
+    cases = {name: spec for name, spec in config["cases"].items()
+             if "arch" not in spec or platform.machine() in spec["arch"]}
     refs = references_here() and not args.no_references
     rust = refs and shutil.which(tools.rustc) is not None and shutil.which("cargo") is not None
     langs = ["fly"] + (["c", "cpp"] + (["rust"] if rust else []) + ["java"] if refs else [])
@@ -615,7 +618,10 @@ def measure_game(args, tools, build):
         print(f"build game {case}", flush=True)
         cmd, _ = tools.build("fly", case, out / "fly", src)
         commands[(case, "fly")] = cmd + cases[case].get("args", [])
-        if refs:
+        if refs and "of" in cases[case]:
+            vectors[case] = dict(vectors[cases[case]["of"]],
+                                 fly=vector_instructions(commands[(case, "fly")][0], src / "main.fly"))
+        elif refs:
             ref = cases[case]["ref"]
             (out / "c").mkdir(parents=True, exist_ok=True)
             exe = out / "c" / case
@@ -654,7 +660,7 @@ def measure_game(args, tools, build):
     for rnd in range(args.game_rounds):
         for run in range(args.game_runs):
             for case, spec in cases.items():
-                for lang in langs:
+                for lang in langs if "of" not in spec else ["fly"]:
                     seconds, peak, digest, code = run_once(pinned(commands[(case, lang)]), build, inputs.get(case),
                                                            True, spec.get("text", False))
                     print(f"round {rnd + 1} run {run + 1} {case} {lang}: {seconds:.3f} s", flush=True)
@@ -667,10 +673,14 @@ def measure_game(args, tools, build):
     results = {}
     worst = 0.0
     for case, spec in cases.items():
-        results[case] = {"title": spec["title"], "size": spec["size"], "ref": spec["ref"]}
+        base = spec.get("of", case)
+        results[case] = {"title": spec["title"], "size": spec["size"], "ref": cases[base]["ref"]}
         if case in vectors:
             results[case]["vectors"] = vectors[case]
         for lang in langs:
+            if lang != "fly" and base != case:
+                results[case][lang] = results[base][lang]
+                continue
             results[case][lang] = summary(samples[(case, lang)], args.game_rounds)
             worst = max(worst, results[case][lang]["spread_percent"])
     return {"runs": args.game_runs, "rounds": args.game_rounds, "worst_spread_percent": worst,

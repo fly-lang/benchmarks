@@ -186,6 +186,20 @@
         }
       }
     },
+    "fannkuchredux_sse": {
+      "title": "fannkuch-redux, SSE",
+      "size": "12",
+      "args": [
+        "12"
+      ],
+      "sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20",
+      "text": true,
+      "of": "fannkuchredux",
+      "arch": [
+        "x86_64",
+        "AMD64"
+      ]
+    },
     "mandelbrot": {
       "title": "mandelbrot",
       "size": "16 000",
@@ -243,6 +257,19 @@
           "cpu": 28.56
         }
       }
+    },
+    "mandelbrot_avx": {
+      "title": "mandelbrot, AVX",
+      "size": "16 000",
+      "args": [
+        "16000"
+      ],
+      "sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+      "of": "mandelbrot",
+      "arch": [
+        "x86_64",
+        "AMD64"
+      ]
     },
     "fasta": {
       "title": "fasta",

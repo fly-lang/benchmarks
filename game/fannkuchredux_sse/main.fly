@@ -1,0 +1,143 @@
+import fly.arch.x86
+import fly.data.List
+import fly.os.env
+import fly.os.io
+import fly.str
+
+// ─────────────────────────────────────────────────────────────────────────────
+// fannkuch-redux — the Benchmarks Game program: for every permutation of 1..N, how many times its first
+// items are reversed until 1 comes first; the largest count and a checksum.
+//
+// A permutation is the 16 bytes of one register: reversing its first items, and passing to the
+// next permutation, are each one instruction that moves the bytes (`_mm_shuffle_epi8`), as in the
+// C++ program of the game this one follows.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// The register whose bytes are `m`.
+x86.__m128i bytesOf(const int[] m) {
+    return x86._mm_setr_epi8((byte)m[0], (byte)m[1], (byte)m[2], (byte)m[3], (byte)m[4], (byte)m[5], (byte)m[6],
+            (byte)m[7], (byte)m[8], (byte)m[9], (byte)m[10], (byte)m[11], (byte)m[12], (byte)m[13], (byte)m[14],
+            (byte)m[15])
+}
+
+// The first item of the permutation `v`: one of 16, so no check is needed where it is an index.
+inline long first(const x86.__m128i v) {
+    return x86._mm_cvtsi128_si64(v) & 15
+}
+
+void main() {
+    List<string> args = env.argsGet()
+    int n = str.toInt(args.get(1))
+    delete args
+    // flip[i] reverses the first i + 1 bytes, turn[i] moves the first byte after the next i
+    x86.__m128i[16] flip
+    x86.__m128i[16] turn
+    int[16] m
+    for int i = 0; i < 16; i++ {
+        for int j = 0; j < 16; j++ {
+            m[j] = (j <= i ? i - j : j)
+        }
+        flip[i] = bytesOf(m)
+        for int j = 0; j < 16; j++ {
+            m[j] = (j < i ? j + 1 : (j == i ? 0 : j))
+        }
+        turn[i] = bytesOf(m)
+    }
+    for int j = 0; j < 16; j++ {
+        m[j] = j
+    }
+    x86.__m128i s = bytesOf(m)
+    // the permutations waiting to be counted: each with its first item and its sign
+    x86.__m128i[60] waiting
+    int[60] starts
+    bool[60] odds
+    int[16] c
+    int maxFlips = 0
+    int checksum = 0
+    bool odd = false
+    int i = 0
+    while i < n {
+        int held = 0
+        while held < 60 {
+            s = x86._mm_shuffle_epi8(s, turn[i])
+            if c[i] >= i {
+                c[i] = 0
+                i++
+                if i >= n {
+                    break
+                }
+                continue
+            }
+            c[i] = c[i] + 1
+            i = 1
+            odd = odd == false
+            const long s0 = first(s)
+            if s0 != 0 {
+                if first(x86._mm_shuffle_epi8(s, x86._mm_set1_epi8((byte)s0))) != 0 {
+                    waiting[held] = s
+                    starts[held] = (int)s0
+                    odds[held] = odd
+                    held++
+                } else {
+                    if maxFlips == 0 {
+                        maxFlips = 1
+                    }
+                    checksum = checksum + (odd ? -1 : 1)
+                }
+            }
+        }
+        int k = 0
+        // two at a time: the processor works on both at once
+        while k < held - 1 {
+            x86.__m128i p1 = waiting[k]
+            x86.__m128i p2 = waiting[k + 1]
+            int f1 = 0
+            int f2 = 0
+            long t1 = starts[k] & 15
+            long t2 = starts[k + 1] & 15
+            while t1 != 0 && t2 != 0 {
+                p1 = x86._mm_shuffle_epi8(p1, flip[t1])
+                p2 = x86._mm_shuffle_epi8(p2, flip[t2])
+                t1 = first(p1)
+                t2 = first(p2)
+                f1++
+                f2++
+            }
+            while t1 != 0 {
+                p1 = x86._mm_shuffle_epi8(p1, flip[t1])
+                t1 = first(p1)
+                f1++
+            }
+            while t2 != 0 {
+                p2 = x86._mm_shuffle_epi8(p2, flip[t2])
+                t2 = first(p2)
+                f2++
+            }
+            if f1 > maxFlips {
+                maxFlips = f1
+            }
+            if f2 > maxFlips {
+                maxFlips = f2
+            }
+            checksum = checksum + (odds[k] ? -f1 : f1) + (odds[k + 1] ? -f2 : f2)
+            k = k + 2
+        }
+        while k < held {
+            x86.__m128i p = waiting[k]
+            int f = 0
+            long t = starts[k] & 15
+            while t != 0 {
+                p = x86._mm_shuffle_epi8(p, flip[t])
+                t = first(p)
+                f++
+            }
+            if f > maxFlips {
+                maxFlips = f
+            }
+            checksum = checksum + (odds[k] ? -f : f)
+            k++
+        }
+    }
+    io.printLn("{checksum}")
+    io.printLn("Pfannkuchen({n}) = {maxFlips}")
+}

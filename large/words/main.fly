@@ -31,11 +31,11 @@ string buildText(const int index) {
 
 // countText — the words of `text` added to `counts`.
 void countText(const string text, const Map<string, int> counts) {
-    for line in str.pieces(text, "\n") {
+    for line in str.split(text, "\n") {
         if str.len(line) == 0 {
             continue
         }
-        for word in str.pieces(line, " ") {
+        for word in str.split(line, " ") {
             counts.update(word, (const int n) {
                 return n + 1
             })

@@ -105,7 +105,7 @@ void main() {
     randomFasta(out, "acgtBDHKMNRSVWY", iub, 3 * n, rng, line)
     io.writeString(out, ">THREE Homo sapiens frequency\n")
     randomFasta(out, "acgt", sapiens, 5 * n, rng, line)
-    io.bufFlush(out)
+    out.flush()
     mem.free(line.ptr, 61)
     delete rng
     delete out

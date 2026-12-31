@@ -79,11 +79,11 @@ void readPart(const string path, const long start, const long end, const Map<str
     if start > 0 {
         // The line that holds the byte before `start` belongs to the part before.
         file.seekTo(start - 1, 0)
-        more, line = io.bufReadLine(r)
+        more = io.readLine(r, line)
         pos = start - 1 + str.len(line) + 1
     }
     while pos < end {
-        more, line = io.bufReadLine(r)
+        more = io.readLine(r, line)
         if more == false {
             break
         }
@@ -108,7 +108,7 @@ void readPart(const string path, const long start, const long end, const Map<str
             stats.put(name, new Stats(tenths))
         }
     }
-    io.bufClose(r)
+    r.close()
     delete r
     delete inner
     delete file
